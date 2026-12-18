@@ -5,6 +5,8 @@ FROM golang:${GO_VERSION}-alpine${ALPINE_VERSION} AS builder
 
 RUN apk add --no-cache build-base git
 
+ENV CGO_ENABLED=1
+
 RUN mkdir -p /api
 WORKDIR /api
 
