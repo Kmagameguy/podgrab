@@ -8,11 +8,11 @@ require (
 	github.com/gin-contrib/location v1.0.3
 	github.com/gin-gonic/gin v1.12.0
 	github.com/gobeam/stringy v0.0.7
+	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/grokify/html-strip-tags-go v0.1.0
 	github.com/jasonlvhit/gocron v0.0.1
 	github.com/joho/godotenv v1.5.1
-	github.com/satori/go.uuid v1.2.0
 	go.uber.org/zap v1.28.0
 	golang.org/x/net v0.65.0
 	gorm.io/driver/sqlite v1.6.0
