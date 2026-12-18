@@ -1,6 +1,6 @@
 module github.com/akhilrex/podgrab
 
-go 1.25.0
+go 1.27
 
 require (
 	github.com/TheHippo/podcastindex v1.0.0
