@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"net/http"
 	"net/url"
 	"os"
@@ -58,7 +57,6 @@ func Download(link string, episodeTitle string, podcastName string, prefix strin
 	}
 	defer resp.Body.Close()
 	_, erra := io.Copy(file, resp.Body)
-	//fmt.Println(size)
 	defer file.Close()
 	if erra != nil {
 		Logger.Errorw("Error saving file"+link, err)
@@ -100,7 +98,7 @@ func CreateNfoFile(podcast *db.Podcast) error {
 		return err
 	}
 	toPersist := xml.Header + string(out)
-	return ioutil.WriteFile(finalPath, []byte(toPersist), 0644)
+	return os.WriteFile(finalPath, []byte(toPersist), 0644)
 }
 
 func DownloadPodcastCoverImage(link string, podcastName string) (string, error) {
@@ -136,7 +134,6 @@ func DownloadPodcastCoverImage(link string, podcastName string) (string, error) 
 	}
 	defer resp.Body.Close()
 	_, erra := io.Copy(file, resp.Body)
-	//fmt.Println(size)
 	defer file.Close()
 	if erra != nil {
 		Logger.Errorw("Error saving file"+link, err)
@@ -180,7 +177,6 @@ func DownloadImage(link string, episodeId string, podcastName string) (string, e
 	}
 	defer resp.Body.Close()
 	_, erra := io.Copy(file, resp.Body)
-	//fmt.Println(size)
 	defer file.Close()
 	if erra != nil {
 		Logger.Errorw("Error saving file"+link, err)
@@ -336,7 +332,6 @@ func addFileToTarWriter(filePath string, tarWriter *tar.Writer) error {
 func httpClient() *http.Client {
 	client := http.Client{
 		CheckRedirect: func(r *http.Request, via []*http.Request) error {
-			//	r.URL.Opaque = r.URL.Path
 			return nil
 		},
 	}
@@ -360,7 +355,6 @@ func getRequest(url string) (*http.Request, error) {
 
 func createFolder(folder string, parent string) string {
 	folder = cleanFileName(folder)
-	//str := stringy.New(folder)
 	folderPath := path.Join(parent, folder)
 	if _, err := os.Stat(folderPath); os.IsNotExist(err) {
 		os.MkdirAll(folderPath, 0777)
@@ -392,7 +386,6 @@ func getFileName(link string, title string, defaultExtension string) string {
 	if len(ext) == 0 {
 		ext = defaultExtension
 	}
-	//str := stringy.New(title)
 	str := stringy.New(cleanFileName(title))
 	return str.KebabCase().Get() + ext
 

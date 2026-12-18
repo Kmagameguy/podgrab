@@ -118,6 +118,8 @@ services:
     environment:
       - CHECK_FREQUENCY=240
      # - PASSWORD=password     ## Uncomment to enable basic authentication, username = podgrab
+     # - PODCASTINDEX_KEY=your-key ## Optional: enables PodcastIndex search (free API credentials from podcastindex.org)
+     # - PODCASTINDEX_SECRET=your-secret
     volumes:
       - /path/to/config:/config
       - /path/to/data:/assets
@@ -140,6 +142,7 @@ Although personally I feel that using the docker container is the best way of us
 | --------------- | ----------------------------------------------------------------------- | ------- |
 | CHECK_FREQUENCY | How frequently to check for new episodes and missing files (in minutes) | 30      |
 | PASSWORD        | Set to some non empty value to enable Basic Authentication, username `podgrab`|(empty)|
+| PODCASTINDEX_KEY, PODCASTINDEX_SECRET | Your own PodcastIndex API credentials (free from podcastindex.org). PodcastIndex search is only offered when both are set; iTunes search always works | (empty) |
 | PORT            | Change the internal port of the application. If you change this you might have to change your docker configuration as well | (empty) |  
 
 ### Setup
