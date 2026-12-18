@@ -4,7 +4,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"io/ioutil"
+	"io"
 	"net/http"
 	"os"
 	"strconv"
@@ -35,7 +35,6 @@ func ParseOpml(content string) (model.OpmlModel, error) {
 	return response, err
 }
 
-//FetchURL is
 func FetchURL(url string) (model.PodcastData, []byte, error) {
 	body, err := makeQuery(url)
 	if err != nil {
@@ -243,17 +242,12 @@ func AddPodcast(url string) (db.Podcast, error) {
 }
 
 func AddPodcastItems(podcast *db.Podcast, newPodcast bool) error {
-	//fmt.Println("Creating: " + podcast.ID)
 	data, _, err := FetchURL(podcast.URL)
 	if err != nil {
-		//log.Fatal(err)
 		return err
 	}
 	setting := db.GetOrCreateSetting()
 	limit := setting.InitialDownloadCount
-	// if len(data.Channel.Item) < limit {
-	// 	limit = len(data.Channel.Item)
-	// }
 	var allGuids []string
 	for i := 0; i < len(data.Channel.Item); i++ {
 		obj := data.Channel.Item[i]
@@ -723,7 +717,7 @@ func makeQuery(url string) ([]byte, error) {
 
 	defer resp.Body.Close()
 	fmt.Println("Response status:", resp.Status)
-	body, err := ioutil.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
 
 	return body, nil
 
