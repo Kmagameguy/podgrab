@@ -16,8 +16,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/akhilrex/podgrab/db"
-	"github.com/akhilrex/podgrab/internal/sanitize"
+	"github.com/kmagameguy/podgrab/db"
+	"github.com/kmagameguy/podgrab/internal/sanitize"
 	stringy "github.com/gobeam/stringy"
 )
 

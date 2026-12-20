@@ -1,4 +1,4 @@
-module github.com/akhilrex/podgrab
+module github.com/kmagameguy/podgrab
 
 go 1.27.5
 
