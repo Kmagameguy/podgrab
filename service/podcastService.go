@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"strconv"
@@ -13,21 +14,16 @@ import (
 	"time"
 
 	"github.com/TheHippo/podcastindex"
-	"github.com/kmagameguy/podgrab/db"
-	"github.com/kmagameguy/podgrab/model"
 	"github.com/antchfx/xmlquery"
 	strip "github.com/grokify/html-strip-tags-go"
-	"go.uber.org/zap"
+	"github.com/kmagameguy/podgrab/db"
+	"github.com/kmagameguy/podgrab/model"
 	"gorm.io/gorm"
 )
 
-var Logger *zap.SugaredLogger
-
-func init() {
-	zapper, _ := zap.NewProduction()
-	Logger = zapper.Sugar()
-	defer zapper.Sync()
-}
+var Logger = slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+	Level: slog.LevelInfo,
+}))
 
 func ParseOpml(content string) (model.OpmlModel, error) {
 	var response model.OpmlModel
@@ -212,8 +208,7 @@ func AddPodcast(url string) (db.Podcast, error) {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		data, body, err := FetchURL(url)
 		if err != nil {
-			fmt.Println(err.Error())
-			Logger.Errorw("Error adding podcast", err)
+			Logger.Error("Error adding podcast", "error", err)
 			return db.Podcast{}, err
 		}
 
