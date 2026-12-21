@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 
-cd "$(dirname "#{BASH_SOURCE[0]}")../"
+cd "$(dirname "${BASH_SOURCE[0]}")/../" || exit 1
 
 echo "== Removing Exiting Image =="
-docker rm -f podgrab
+docker rm -f podgrab 2>/dev/null || true
 
 echo "== Building Docker Image =="
 docker build --no-cache -t podgrab:dev .
