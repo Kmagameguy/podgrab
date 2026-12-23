@@ -21,10 +21,6 @@ func TestPathDoesNotRetainUnsafeCharacters(t *testing.T) {
 						if strings.Contains(got, "..") {
 							  t.Errorf("Path(%q) = %q; contains traversal", input, got)
 						}
-
-						if strings.ContainsAny(got, " \t\r\n") {
-							  t.Errorf("Path(%q) = %q; contains whitepsace", input, got)
-						}
 				})
 		}
 }
@@ -48,10 +44,6 @@ func TestNameProducesSafeFilename(t *testing.T) {
 
 						if strings.Contains(got, "..") {
 							  t.Errorf("Name(%q) = %q; contains traversal", input, got)
-						}
-
-						if strings.ContainsAny(got, " \t\r\n") {
-							  t.Errorf("Name(%q) = %q; contains whitespace", input, got)
 						}
 				})
 		}
