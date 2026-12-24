@@ -3,4 +3,6 @@
 cd "$(dirname "${BASH_SOURCE[0]}")/../" || exit 1
 
 echo "== Running Tests=="
-go test -race ./...
+go test -race ./... || exit 1
+# websocket_test.go is excluded from -race builds; see the note at the top of that file.
+go test -run Websocket .
