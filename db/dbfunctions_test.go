@@ -1,4 +1,3 @@
-
 package db
 
 import (
@@ -16,8 +15,8 @@ func setupTestDB(t *testing.T) {
 	oldDB := DB
 
 	dsn := fmt.Sprintf(
-		  "file:%s?mode=memory&cache=shared",
-			t.Name(),
+		"file:%s?mode=memory&cache=shared",
+		t.Name(),
 	)
 
 	testDB, err := gorm.Open(
@@ -51,24 +50,23 @@ func DBNowForTest() time.Time {
 	return time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 }
 
-
 func TestSetAllEpisodesToDownload(t *testing.T) {
 	setupTestDB(t)
 
 	items := []PodcastItem{
 		{
-			PodcastID: "podcast-1",
-			Title: "Deleted episode",
+			PodcastID:      "podcast-1",
+			Title:          "Deleted episode",
 			DownloadStatus: Deleted,
 		},
 		{
-			PodcastID: "podcast-1",
-			Title: "Downloaded episode",
+			PodcastID:      "podcast-1",
+			Title:          "Downloaded episode",
 			DownloadStatus: Downloaded,
 		},
 		{
-			PodcastID: "podcast-2",
-			Title: "Other podcast episode",
+			PodcastID:      "podcast-2",
+			Title:          "Other podcast episode",
 			DownloadStatus: Deleted,
 		},
 	}
@@ -83,7 +81,7 @@ func TestSetAllEpisodesToDownload(t *testing.T) {
 
 	tests := []struct {
 		title string
-		want DownloadStatus
+		want  DownloadStatus
 	}{
 		{"Deleted episode", NotDownloaded},
 		{"Downloaded episode", Downloaded},
@@ -130,9 +128,9 @@ func TestJobLockIsLocked(t *testing.T) {
 		{
 			name: "active lock",
 			lock: &JobLock{
-				Name: "refresh-episodes",
+				Name:     "refresh-episodes",
 				Duration: 30,
-				Date: DBNowForTest(),
+				Date:     DBNowForTest(),
 			},
 			want: true,
 		},
@@ -148,7 +146,6 @@ func TestJobLockIsLocked(t *testing.T) {
 	}
 }
 
-
 func TestGetEpisodeNumber(t *testing.T) {
 	setupTestDB(t)
 
@@ -159,18 +156,18 @@ func TestGetEpisodeNumber(t *testing.T) {
 	items := []PodcastItem{
 		{
 			PodcastID: "podcast-1",
-			Title: "First",
-			PubDate: baseDate,
+			Title:     "First",
+			PubDate:   baseDate,
 		},
 		{
 			PodcastID: "podcast-1",
-			Title: "Second",
-			PubDate: baseDate.Add(24 * time.Hour),
+			Title:     "Second",
+			PubDate:   baseDate.Add(24 * time.Hour),
 		},
 		{
 			PodcastID: "podcast-1",
-			Title: "Third",
-			PubDate: baseDate.Add(48 * time.Hour),
+			Title:     "Third",
+			PubDate:   baseDate.Add(48 * time.Hour),
 		},
 	}
 
@@ -207,14 +204,14 @@ func TestGetEpisodeNumber(t *testing.T) {
 }
 
 func TestGetEpisodeNumberUnknownEpisode(t *testing.T) {
-	  setupTestDB(t)
+	setupTestDB(t)
 
-		_, err := GetEpisodeNumber(
-			  "missing-episode",
-				"missing-podcast",
-		)
+	_, err := GetEpisodeNumber(
+		"missing-episode",
+		"missing-podcast",
+	)
 
-		if err == nil {
-			  t.Fatal("expected error for nonexistent episode")
-		}
+	if err == nil {
+		t.Fatal("expected error for nonexistent episode")
+	}
 }

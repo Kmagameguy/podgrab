@@ -41,7 +41,7 @@ type Server struct {
 	mu     sync.Mutex
 	titles map[string]string
 	items  map[string][]Episode
-	hits   map[string]int       // path -> GET count
+	hits   map[string]int // path -> GET count
 	agents []string
 }
 

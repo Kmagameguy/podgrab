@@ -10,13 +10,13 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/gin-contrib/location"
+	"github.com/gin-gonic/gin"
+	_ "github.com/joho/godotenv/autoload"
 	"github.com/kmagameguy/podgrab/controllers"
 	"github.com/kmagameguy/podgrab/db"
 	"github.com/kmagameguy/podgrab/internal/scheduler"
 	"github.com/kmagameguy/podgrab/service"
-	"github.com/gin-contrib/location"
-	"github.com/gin-gonic/gin"
-	_ "github.com/joho/godotenv/autoload"
 )
 
 func main() {
@@ -245,12 +245,12 @@ func initCron() {
 	service.UnlockMissedJobs()
 	every := time.Duration(checkFrequency) * time.Minute
 	s := scheduler.New()
- 	s.Every("RefreshEpisodes", every, logJobError("RefreshEpisodes", service.RefreshEpisodes))
- 	s.Every("CheckMissingFiles", every, logJobError("CheckMissingFiles", service.CheckMissingFiles))
- 	s.Every("UnlockMissedJobs", every*2, service.UnlockMissedJobs)
- 	s.Every("UpdateAllFileSizes", every*3, service.UpdateAllFileSizes)
- 	s.Every("DownloadMissingImages", every, logJobError("DownloadMissingImages", service.DownloadMissingImages))
- 	s.EveryNDaysAtMidnight("CreateBackup", 2, logJobError("CreateBackup", func() error {
+	s.Every("RefreshEpisodes", every, logJobError("RefreshEpisodes", service.RefreshEpisodes))
+	s.Every("CheckMissingFiles", every, logJobError("CheckMissingFiles", service.CheckMissingFiles))
+	s.Every("UnlockMissedJobs", every*2, service.UnlockMissedJobs)
+	s.Every("UpdateAllFileSizes", every*3, service.UpdateAllFileSizes)
+	s.Every("DownloadMissingImages", every, logJobError("DownloadMissingImages", service.DownloadMissingImages))
+	s.EveryNDaysAtMidnight("CreateBackup", 2, logJobError("CreateBackup", func() error {
 		_, err := service.CreateBackup()
 		return err
 	}))

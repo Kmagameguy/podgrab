@@ -4,7 +4,6 @@ import (
 	"time"
 )
 
-//Podcast is
 type Podcast struct {
 	Base
 	Title string
@@ -34,7 +33,6 @@ type Podcast struct {
 	IsPaused bool `gorm:"default:false"`
 }
 
-//PodcastItem is
 type PodcastItem struct {
 	Base
 	PodcastID string

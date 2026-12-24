@@ -422,7 +422,7 @@ func TestSettings_AcceptFormPostsAndRejectBadValues(t *testing.T) {
 		t.Errorf("%+v", s)
 	}
 	for body, contentType := range map[string]string{
-		"maxDownloadConcurrency=lots": form,
+		"maxDownloadConcurrency=lots":     form,
 		`{"initialDownloadCount":"five"}`: "application/json",
 	} {
 		if res, _ := a.send("POST", "/settings", body, "Content-Type", contentType); res.StatusCode != 400 {

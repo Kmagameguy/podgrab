@@ -27,51 +27,51 @@ func runInBackground(t *testing.T, s *Scheduler) (stop func()) {
 }
 
 func TestEveryWaitsOneIntervalThenRepeats(t *testing.T) {
- 	var mu sync.Mutex
- 	var fired []time.Time
- 	s := New()
- 	s.Every("tick", 30*time.Millisecond, func() {
- 		mu.Lock()
- 		fired = append(fired, time.Now())
- 		mu.Unlock()
- 	})
+	var mu sync.Mutex
+	var fired []time.Time
+	s := New()
+	s.Every("tick", 30*time.Millisecond, func() {
+		mu.Lock()
+		fired = append(fired, time.Now())
+		mu.Unlock()
+	})
 
- 	start := time.Now()
- 	stop := runInBackground(t, s)
- 	time.Sleep(250 * time.Millisecond)
- 	stop()
+	start := time.Now()
+	stop := runInBackground(t, s)
+	time.Sleep(250 * time.Millisecond)
+	stop()
 
- 	mu.Lock()
- 	defer mu.Unlock()
- 	if len(fired) < 3 {
- 		t.Fatalf("job fired %d times in 250ms with a 30ms interval, want at least 3", len(fired))
- 	}
- 	if first := fired[0].Sub(start); first < 25*time.Millisecond {
- 		t.Errorf("first run came after %v; it must wait one interval, not run immediately", first)
- 	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(fired) < 3 {
+		t.Fatalf("job fired %d times in 250ms with a 30ms interval, want at least 3", len(fired))
+	}
+	if first := fired[0].Sub(start); first < 25*time.Millisecond {
+		t.Errorf("first run came after %v; it must wait one interval, not run immediately", first)
+	}
 }
 
 func TestJobNeverOverlapsItself(t *testing.T) {
- 	var calls atomic.Int32
- 	release := make(chan struct{})
- 	s := New()
- 	s.Every("slow", 10*time.Millisecond, func() {
- 		calls.Add(1)
- 		<-release
- 	})
+	var calls atomic.Int32
+	release := make(chan struct{})
+	s := New()
+	s.Every("slow", 10*time.Millisecond, func() {
+		calls.Add(1)
+		<-release
+	})
 
- 	stop := runInBackground(t, s)
- 	time.Sleep(120 * time.Millisecond)
- 	if got := calls.Load(); got != 1 {
- 		t.Fatalf("while the first run was blocked the job was called %d times, want exactly 1", got)
- 	}
+	stop := runInBackground(t, s)
+	time.Sleep(120 * time.Millisecond)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("while the first run was blocked the job was called %d times, want exactly 1", got)
+	}
 
- 	close(release) // later runs return immediately
- 	time.Sleep(100 * time.Millisecond)
- 	stop()
- 	if got := calls.Load(); got < 2 {
- 		t.Errorf("job was called %d times after the first run finished, want it to run again", got)
- 	}
+	close(release) // later runs return immediately
+	time.Sleep(100 * time.Millisecond)
+	stop()
+	if got := calls.Load(); got < 2 {
+		t.Errorf("job was called %d times after the first run finished, want it to run again", got)
+	}
 }
 
 func TestSlowJobDoesNotDelayOtherJobs(t *testing.T) {
@@ -129,24 +129,24 @@ func TestInvalidArgumentsPanic(t *testing.T) {
 }
 
 func TestEveryNDaysAtMidnightNext(t *testing.T) {
- 	s := New()
- 	s.EveryNDaysAtMidnight("backup", 2, func() {})
- 	next := s.jobs[0].next
+	s := New()
+	s.EveryNDaysAtMidnight("backup", 2, func() {})
+	next := s.jobs[0].next
 
- 	utc := time.UTC
- 	cases := []struct {
- 		name      string
- 		now, want time.Time
- 	}{
- 		{"mid-afternoon", time.Date(2026, 12, 18, 15, 4, 5, 0, utc), time.Date(2026, 12, 20, 0, 0, 0, 0, utc)},
- 		{"just after a midnight run", time.Date(2026, 12, 20, 0, 0, 0, 500_000_000, utc), time.Date(2026, 12, 22, 0, 0, 0, 0, utc)},
- 		{"year rollover", time.Date(2026, 12, 31, 23, 59, 0, 0, utc), time.Date(2027, 1, 2, 0, 0, 0, 0, utc)},
- 	}
- 	for _, c := range cases {
- 		if got := next(c.now); !got.Equal(c.want) {
- 			t.Errorf("%s: next(%v) = %v, want %v", c.name, c.now, got, c.want)
- 		}
- 	}
+	utc := time.UTC
+	cases := []struct {
+		name      string
+		now, want time.Time
+	}{
+		{"mid-afternoon", time.Date(2026, 12, 18, 15, 4, 5, 0, utc), time.Date(2026, 12, 20, 0, 0, 0, 0, utc)},
+		{"just after a midnight run", time.Date(2026, 12, 20, 0, 0, 0, 500_000_000, utc), time.Date(2026, 12, 22, 0, 0, 0, 0, utc)},
+		{"year rollover", time.Date(2026, 12, 31, 23, 59, 0, 0, utc), time.Date(2027, 1, 2, 0, 0, 0, 0, utc)},
+	}
+	for _, c := range cases {
+		if got := next(c.now); !got.Equal(c.want) {
+			t.Errorf("%s: next(%v) = %v, want %v", c.name, c.now, got, c.want)
+		}
+	}
 }
 
 func TestEveryNDaysAtMidnightUsesCalendarDaysAcrossDST(t *testing.T) {

@@ -50,7 +50,7 @@ func PodcastIndexConfigured() bool {
 }
 
 func (service PodcastIndexService) Query(q string) []*model.CommonSearchResultModel {
-  var toReturn []*model.CommonSearchResultModel
+	var toReturn []*model.CommonSearchResultModel
 	key, secret, ok := podcastIndexCredentials()
 	if !ok {
 		log.Print("PodcastIndex search is disabled: set PODCASTINDEX_KEY and PODCASTINDEX_SECRET")

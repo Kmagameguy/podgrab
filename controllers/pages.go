@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/kmagameguy/podgrab/db"
 	"github.com/kmagameguy/podgrab/model"
 	"github.com/kmagameguy/podgrab/service"
-	"github.com/gin-gonic/gin"
 )
 
 type SearchGPodderData struct {
@@ -41,11 +41,11 @@ var searchProvider = map[string]service.SearchService{
 }
 
 func availableSearchOptions() map[string]string {
- 	options := map[string]string{"itunes": "iTunes"}
- 	if service.PodcastIndexConfigured() {
- 		options["podcastindex"] = "PodcastIndex"
- 	}
- 	return options
+	options := map[string]string{"itunes": "iTunes"}
+	if service.PodcastIndexConfigured() {
+		options["podcastindex"] = "PodcastIndex"
+	}
+	return options
 }
 
 func pickSearcher(source string) service.SearchService {
