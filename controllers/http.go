@@ -33,7 +33,6 @@ func currentSetting(r *http.Request) *db.Setting {
 	return r.Context().Value(settingKey{}).(*db.Setting)
 }
 
-
 func ok(w http.ResponseWriter) {
 	writeJSON(w, http.StatusOK, map[string]any{})
 }
@@ -153,14 +152,14 @@ func parseSettings(r *http.Request) (s SettingModel, err error) {
 	}
 
 	for key, dst := range map[string]*bool{
-		"downloadOnAdd": &s.DownloadOnAdd,
-		"autoDownload": &s.AutoDownload,
-		"darkMode": &s.DarkMode,
-		"appendDateToFileName": &s.AppendDateToFileName,
+		"downloadOnAdd":                 &s.DownloadOnAdd,
+		"autoDownload":                  &s.AutoDownload,
+		"darkMode":                      &s.DarkMode,
+		"appendDateToFileName":          &s.AppendDateToFileName,
 		"appendEpisodeNumberToFileName": &s.AppendEpisodeNumberToFileName,
-		"downloadEpisodeImages": &s.DownloadEpisodeImages,
-		"generateNFOFile": &s.GenerateNFOFile,
-		"dontDownloadDeletedFromDisk": &s.DontDownloadDeletedFromDisk,
+		"downloadEpisodeImages":         &s.DownloadEpisodeImages,
+		"generateNFOFile":               &s.GenerateNFOFile,
+		"dontDownloadDeletedFromDisk":   &s.DontDownloadDeletedFromDisk,
 	} {
 		if err = queryBool(r.Form, key, dst); err != nil {
 			return s, err
@@ -168,7 +167,7 @@ func parseSettings(r *http.Request) (s SettingModel, err error) {
 	}
 
 	for key, dst := range map[string]*int{
-		"initialDownloadCount": &s.InitialDownloadCount,
+		"initialDownloadCount":   &s.InitialDownloadCount,
 		"maxDownloadConcurrency": &s.MaxDownloadConcurrency,
 	} {
 		if err = queryInt(r.Form, key, dst); err != nil {

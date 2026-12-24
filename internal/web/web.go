@@ -54,7 +54,7 @@ func Files(prefix, dir string) http.Handler {
 	return http.StripPrefix(prefix, http.FileServer(filesOnly{http.Dir(dir)}))
 }
 
-type filesOnly struct{
+type filesOnly struct {
 	root http.FileSystem
 }
 
