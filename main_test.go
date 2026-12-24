@@ -209,7 +209,7 @@ func TestSubscribe_RejectsDuplicatesAndBadFeeds(t *testing.T) {
 			t.Errorf("POST %s: %d %s, want %d", body, res.StatusCode, out, want)
 		}
 	}
-	if _, out := a.send("POST", "/podcasts", `{}`); !strings.Contains(out, `'Url' failed on the 'required' tag`) {
+	if _, out := a.send("POST", "/podcasts", `{}`); !strings.Contains(out, `url is required`) {
 		t.Errorf("message for a missing url: %s", out)
 	}
 	if n := len(a.podcasts()); n != 1 {
@@ -560,7 +560,6 @@ func TestRoutes_UnknownPathsAndWrongMethodsAre404(t *testing.T) {
 		{"POST", "/"},
 		{"OPTIONS", "/podcasts"},
 		{"POST", "/rss"},
-		{"GET", "//podcasts"},
 		{"GET", "/nope/"},
 	} {
 		if res, _ := a.send(r[0], r[1], ""); res.StatusCode != 404 {
@@ -582,6 +581,8 @@ func TestRoutes_Redirects(t *testing.T) {
 		{"POST", "/settings/", "/settings", 307},
 		{"GET", "/assets", "/assets/", 301},
 		{"GET", "/webassets", "/webassets/", 301},
+		{"GET", "//podcasts", "/podcasts", 307},
+		{"GET", "/assets//x.mp3", "/assets/x.mp3", 307},
 	} {
 		res, _ := a.send(c.method, c.path, "")
 		if res.StatusCode != c.status || res.Header.Get("Location") != c.location {
@@ -674,10 +675,8 @@ func TestStaticFiles(t *testing.T) {
 	a := newApp(t)
 	a.subscribe("s", "My Great Show", 1, 1)
 	asset := "/assets/My%20Great%20Show/Part-1.mp3"
-	for _, p := range []string{asset, "/assets//My%20Great%20Show/Part-1.mp3"} {
-		if res, body := a.send("GET", p, ""); res.StatusCode != 200 || body != fakefeed.Audio("/media/s-1.mp3") {
-			t.Errorf("%s: %d %q", p, res.StatusCode, body)
-		}
+	if res, body := a.send("GET", asset, ""); res.StatusCode != 200 || body != fakefeed.Audio("/media/s-1.mp3") {
+		t.Errorf("%s: %d %q", asset, res.StatusCode, body)
 	}
 
 	// Seeking in the player relies on range requests.

@@ -3,12 +3,12 @@ package model
 import "math"
 
 type Pagination struct {
-	Page         int `uri:"page" query:"page" json:"page" form:"page" default:"1"`
-	Count        int `uri:"count" query:"count" json:"count" form:"count" default:"20"`
-	NextPage     int `uri:"nextPage" query:"nextPage" json:"nextPage" form:"nextPage"`
-	PreviousPage int `uri:"previousPage" query:"previousPage" json:"previousPage" form:"previousPage"`
-	TotalCount   int `uri:"totalCount" query:"totalCount" json:"totalCount" form:"totalCount"`
-	TotalPages   int `uri:"totalPages" query:"totalPages" json:"totalPages" form:"totalPages"`
+	Page         int `json:"page"`
+	Count        int `json:"count"`
+	NextPage     int `json:"nextPage"`
+	PreviousPage int `json:"previousPage"`
+	TotalCount   int `json:"totalCount"`
+	TotalPages   int `json:"totalPages"`
 }
 
 type EpisodeSort string
@@ -22,12 +22,12 @@ const (
 
 type EpisodesFilter struct {
 	Pagination
-	IsDownloaded *string     `uri:"isDownloaded" query:"isDownloaded" json:"isDownloaded" form:"isDownloaded"`
-	IsPlayed     *string     `uri:"isPlayed" query:"isPlayed" json:"isPlayed" form:"isPlayed"`
-	Sorting      EpisodeSort `uri:"sorting" query:"sorting" json:"sorting" form:"sorting"`
-	Q            string      `uri:"q" query:"q" json:"q" form:"q"`
-	TagIds       []string    `uri:"tagIds" query:"tagIds[]" json:"tagIds" form:"tagIds[]"`
-	PodcastIds   []string    `uri:"podcastIds" query:"podcastIds[]" json:"podcastIds" form:"podcastIds[]"`
+	IsDownloaded *string     `json:"isDownloaded"`
+	IsPlayed     *string     `json:"isPlayed"`
+	Sorting      EpisodeSort `json:"sorting"`
+	Q            string      `json:"q"`
+	TagIds       []string    `json:"tagIds"`
+	PodcastIds   []string    `json:"podcastIds"`
 }
 
 func (filter *EpisodesFilter) VerifyPaginationValues() {

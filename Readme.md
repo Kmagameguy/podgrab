@@ -50,7 +50,6 @@ I've been using podgrab for a number of years, so my backlog of episodes and con
 ### Built With
 
 - [Go](https://golang.org/)
-- [Go-Gin](https://github.com/gin-gonic/gin)
 - [GORM](https://github.com/go-gorm/gorm)
 - [SQLite](https://www.sqlite.org/index.html)
 
