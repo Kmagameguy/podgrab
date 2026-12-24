@@ -15,7 +15,7 @@ COPY go.sum .
 RUN go mod download
 
 COPY . .
-RUN go build -tags=nomsgpack -trimpath -ldflags="-s -w" -o ./app ./main.go
+RUN go build -trimpath -ldflags="-s -w" -o ./app ./main.go
 
 FROM alpine:${ALPINE_VERSION}
 
@@ -25,7 +25,6 @@ ENV CONFIG=/config
 ENV DATA=/assets
 ENV UID=998
 ENV PID=100
-ENV GIN_MODE=release
 
 VOLUME ["/config", "/assets"]
 

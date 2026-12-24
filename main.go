@@ -1,21 +1,22 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"html/template"
 	"log"
+	"net/http"
 	"os"
 	"path"
 	"strconv"
 	"time"
 
-	"github.com/gin-contrib/location"
-	"github.com/gin-gonic/gin"
 	_ "github.com/joho/godotenv/autoload"
 	"github.com/kmagameguy/podgrab/controllers"
 	"github.com/kmagameguy/podgrab/db"
 	"github.com/kmagameguy/podgrab/internal/scheduler"
+	"github.com/kmagameguy/podgrab/internal/web"
 	"github.com/kmagameguy/podgrab/service"
 )
 
@@ -33,16 +34,12 @@ func main() {
 	go initCron()
 
 	// listen and serve on 0.0.0.0:8080
-	newRouter().Run()
+	port := cmp.Or(os.Getenv("PORT"), "8080")
+	log.Printf("Listening on :%s", port)
+	log.Fatal(http.ListenAndServe(":"+port, newRouter()))
 }
 
-func newRouter() *gin.Engine {
-	r := gin.Default()
-
-	r.Use(setupSettings())
-	r.Use(gin.Recovery())
-	r.Use(location.Default())
-
+func newRouter() http.Handler {
 	funcMap := template.FuncMap{
 		"intRange": func(start, end int) []int {
 			n := end - start + 1
@@ -148,89 +145,80 @@ func newRouter() *gin.Engine {
 			return fmt.Sprintf("%02d:%02d", mins, secs)
 		},
 	}
-	tmpl := template.Must(template.New("main").Funcs(funcMap).ParseGlob("client/*"))
+	controllers.Templates = template.Must(template.New("main").Funcs(funcMap).ParseGlob("client/*"))
+	mux := http.NewServeMux()
+	auth := web.BasicAuth("podgrab", os.Getenv("PASSWORD"))
 
-	r.SetHTMLTemplate(tmpl)
+	handle := func(pattern string, handler http.HandlerFunc) {
+		mux.Handle(pattern, web.NoHEAD(auth(handler)))
+	}
 
-	pass := os.Getenv("PASSWORD")
-	var router *gin.RouterGroup
-	if pass != "" {
-		router = r.Group("/", gin.BasicAuth(gin.Accounts{
-			"podgrab": pass,
-		}))
-	} else {
-		router = &r.RouterGroup
+	static := func(prefix, dir string) {
+		mux.Handle("GET "+web.Subtree(prefix), auth(web.Files(prefix, dir)))
 	}
 
 	dataPath := os.Getenv("DATA")
 	backupPath := path.Join(os.Getenv("CONFIG"), "backups")
 
-	router.Static("/webassets", "./webassets")
-	router.Static("/assets", dataPath)
-	router.Static(backupPath, backupPath)
-	router.POST("/podcasts", controllers.AddPodcast)
-	router.GET("/podcasts", controllers.GetAllPodcasts)
-	router.GET("/podcasts/:id", controllers.GetPodcastById)
-	router.GET("/podcasts/:id/image", controllers.GetPodcastImageById)
-	router.DELETE("/podcasts/:id", controllers.DeletePodcastById)
-	router.GET("/podcasts/:id/items", controllers.GetPodcastItemsByPodcastId)
-	router.GET("/podcasts/:id/download", controllers.DownloadAllEpisodesByPodcastId)
-	router.DELETE("/podcasts/:id/items", controllers.DeletePodcastEpisodesById)
-	router.DELETE("/podcasts/:id/podcast", controllers.DeleteOnlyPodcastById)
-	router.GET("/podcasts/:id/pause", controllers.PausePodcastById)
-	router.GET("/podcasts/:id/unpause", controllers.UnpausePodcastById)
-	router.GET("/podcasts/:id/rss", controllers.GetRssForPodcastById)
+	static("/webassets", "./webassets")
+	static("/assets", dataPath)
+	static(path.Join("/", backupPath), backupPath)
 
-	router.GET("/podcastitems", controllers.GetAllPodcastItems)
-	router.GET("/podcastitems/:id", controllers.GetPodcastItemById)
-	router.GET("/podcastitems/:id/image", controllers.GetPodcastItemImageById)
-	router.GET("/podcastitems/:id/file", controllers.GetPodcastItemFileById)
-	router.GET("/podcastitems/:id/markUnplayed", controllers.MarkPodcastItemAsUnplayed)
-	router.GET("/podcastitems/:id/markPlayed", controllers.MarkPodcastItemAsPlayed)
-	router.GET("/podcastitems/:id/bookmark", controllers.BookmarkPodcastItem)
-	router.GET("/podcastitems/:id/unbookmark", controllers.UnbookmarkPodcastItem)
-	router.PATCH("/podcastitems/:id", controllers.PatchPodcastItemById)
-	router.GET("/podcastitems/:id/download", controllers.DownloadPodcastItem)
-	router.GET("/podcastitems/:id/delete", controllers.DeletePodcastItem)
-
-	router.GET("/tags", controllers.GetAllTags)
-	router.GET("/tags/:id", controllers.GetTagById)
-	router.GET("/tags/:id/rss", controllers.GetRssForTagById)
-	router.DELETE("/tags/:id", controllers.DeleteTagById)
-	router.POST("/tags", controllers.AddTag)
-	router.POST("/podcasts/:id/tags/:tagId", controllers.AddTagToPodcast)
-	router.DELETE("/podcasts/:id/tags/:tagId", controllers.RemoveTagFromPodcast)
-
-	router.GET("/add", controllers.AddPage)
-	router.GET("/search", controllers.Search)
-	router.GET("/", controllers.HomePage)
-	router.GET("/podcasts/:id/view", controllers.PodcastPage)
-	router.GET("/episodes", controllers.AllEpisodesPage)
-	router.GET("/allTags", controllers.AllTagsPage)
-	router.GET("/settings", controllers.SettingsPage)
-	router.POST("/settings", controllers.UpdateSetting)
-	router.GET("/backups", controllers.BackupsPage)
-	router.POST("/opml", controllers.UploadOpml)
-	router.GET("/opml", controllers.GetOmpl)
-	router.GET("/player", controllers.PlayerPage)
-	router.GET("/rss", controllers.GetRss)
-
-	r.GET("/ws", func(c *gin.Context) {
-		controllers.Wshandler(c.Writer, c.Request)
-	})
-
-	return r
-}
-
-func setupSettings() gin.HandlerFunc {
-	return func(c *gin.Context) {
-
-		setting := db.GetOrCreateSetting()
-		c.Set("setting", setting)
-		c.Writer.Header().Set("X-Clacks-Overhead", "GNU Terry Pratchett")
-
-		c.Next()
+	for _, dir := range []string{"/webassets", "/assets"} {
+		mux.Handle("GET "+dir, http.RedirectHandler(dir+"/", http.StatusMovedPermanently))
 	}
+
+	handle("POST /podcasts", controllers.AddPodcast)
+	handle("GET /podcasts", controllers.GetAllPodcasts)
+	handle("GET /podcasts/{id}", controllers.GetPodcastById)
+	handle("GET /podcasts/{id}/image", controllers.GetPodcastImageById)
+	handle("DELETE /podcasts/{id}", controllers.DeletePodcastById)
+	handle("GET /podcasts/{id}/items", controllers.GetPodcastItemsByPodcastId)
+	handle("GET /podcasts/{id}/download", controllers.DownloadAllEpisodesByPodcastId)
+	handle("DELETE /podcasts/{id}/items", controllers.DeletePodcastEpisodesById)
+	handle("DELETE /podcasts/{id}/podcast", controllers.DeleteOnlyPodcastById)
+	handle("GET /podcasts/{id}/pause", controllers.PausePodcastById)
+	handle("GET /podcasts/{id}/unpause", controllers.UnpausePodcastById)
+	handle("GET /podcasts/{id}/rss", controllers.GetRssForPodcastById)
+
+	handle("GET /podcastitems", controllers.GetAllPodcastItems)
+	handle("GET /podcastitems/{id}", controllers.GetPodcastItemById)
+	handle("GET /podcastitems/{id}/image", controllers.GetPodcastItemImageById)
+	handle("GET /podcastitems/{id}/file", controllers.GetPodcastItemFileById)
+	handle("GET /podcastitems/{id}/markUnplayed", controllers.MarkPodcastItemAsUnplayed)
+	handle("GET /podcastitems/{id}/markPlayed", controllers.MarkPodcastItemAsPlayed)
+	handle("GET /podcastitems/{id}/bookmark", controllers.BookmarkPodcastItem)
+	handle("GET /podcastitems/{id}/unbookmark", controllers.UnbookmarkPodcastItem)
+	handle("PATCH /podcastitems/{id}", controllers.PatchPodcastItemById)
+	handle("GET /podcastitems/{id}/download", controllers.DownloadPodcastItem)
+	handle("GET /podcastitems/{id}/delete", controllers.DeletePodcastItem)
+
+	handle("GET /tags", controllers.GetAllTags)
+	handle("GET /tags/{id}", controllers.GetTagById)
+	handle("GET /tags/{id}/rss", controllers.GetRssForTagById)
+	handle("DELETE /tags/{id}", controllers.DeleteTagById)
+	handle("POST /tags", controllers.AddTag)
+	handle("POST /podcasts/{id}/tags/{tagId}", controllers.AddTagToPodcast)
+	handle("DELETE /podcasts/{id}/tags/{tagId}", controllers.RemoveTagFromPodcast)
+
+	handle("GET /add", controllers.AddPage)
+	handle("GET /search", controllers.Search)
+	handle("GET /{$}", controllers.HomePage)
+	handle("GET /podcasts/{id}/view", controllers.PodcastPage)
+	handle("GET /episodes", controllers.AllEpisodesPage)
+	handle("GET /allTags", controllers.AllTagsPage)
+	handle("GET /settings", controllers.SettingsPage)
+	handle("POST /settings", controllers.UpdateSetting)
+	handle("GET /backups", controllers.BackupsPage)
+	handle("POST /opml", controllers.UploadOpml)
+	handle("GET /opml", controllers.GetOmpl)
+	handle("GET /player", controllers.PlayerPage)
+	handle("GET /rss", controllers.GetRss)
+
+	mux.Handle("GET /ws", web.NoHEAD(http.HandlerFunc(controllers.Wshandler)))
+	mux.Handle("/", web.NoHEAD(web.NotFound(mux)))
+
+	return web.Log(web.Recover(controllers.LoadSettings(mux)))
 }
 
 func initCron() {

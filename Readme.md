@@ -4,7 +4,7 @@
 <br />
 <p align="center">
   <h1 align="center" style="margin-bottom:0px">Podgrab</h1>
-  <p align="center">Current Version - 2026.12.20</p>
+  <p align="center">Current Version - 2026.12.24</p>
 
   <p align="center">
     A self-hosted podcast manager to download episodes as soon as they become live
@@ -50,7 +50,6 @@ I've been using podgrab for a number of years, so my backlog of episodes and con
 ### Built With
 
 - [Go](https://golang.org/)
-- [Go-Gin](https://github.com/gin-gonic/gin)
 - [GORM](https://github.com/go-gorm/gorm)
 - [SQLite](https://www.sqlite.org/index.html)
 

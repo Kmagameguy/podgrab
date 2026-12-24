@@ -1,6 +1,8 @@
 package controllers
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -8,11 +10,9 @@ import (
 	"path"
 	"strings"
 
-	"github.com/gin-contrib/location"
 	"github.com/kmagameguy/podgrab/model"
 	"github.com/kmagameguy/podgrab/service"
 
-	"github.com/gin-gonic/gin"
 	"github.com/kmagameguy/podgrab/db"
 )
 
@@ -27,276 +27,168 @@ const (
 	Desc = "desc"
 )
 
-type SearchQuery struct {
-	Q    string `binding:"required" form:"q"`
-	Type string `form:"type"`
-}
-
-type PodcastListQuery struct {
-	Sort  string `uri:"sort" query:"sort" json:"sort" form:"sort" default:"created_at"`
-	Order string `uri:"order" query:"order" json:"order" form:"order" default:"asc"`
-}
-
-type SearchByIdQuery struct {
-	Id string `binding:"required" uri:"id" json:"id" form:"id"`
-}
-
-type AddRemoveTagQuery struct {
-	Id    string `binding:"required" uri:"id" json:"id" form:"id"`
-	TagId string `binding:"required" uri:"tagId" json:"tagId" form:"tagId"`
-}
-
 type PatchPodcastItem struct {
-	IsPlayed bool   `json:"isPlayed" form:"isPlayed" query:"isPlayed"`
-	Title    string `form:"title" json:"title" query:"title"`
+	IsPlayed bool   `json:"isPlayed"`
+	Title    string `json:"title"`
 }
 
 type AddPodcastData struct {
-	Url string `binding:"required" form:"url" json:"url"`
+	Url string `json:"url"`
 }
+
 type AddTagData struct {
-	Label       string `binding:"required" form:"label" json:"label"`
-	Description string `form:"description" json:"description"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
 }
 
-func GetAllPodcasts(c *gin.Context) {
-	var podcastListQuery PodcastListQuery
+func GetAllPodcasts(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	var order = strings.ToLower(query.Get("order"))
+	var sorting = "created_at"
 
-	if c.ShouldBindQuery(&podcastListQuery) == nil {
-		var order = strings.ToLower(podcastListQuery.Order)
-		var sorting = "created_at"
-		switch sort := strings.ToLower(podcastListQuery.Sort); sort {
-		case DateAdded:
-			sorting = "created_at"
-		case Name:
-			sorting = "title"
-		case LastEpisode:
-			sorting = "last_episode"
-		}
-		if order == Desc {
-			sorting = fmt.Sprintf("%s desc", sorting)
-		}
-
-		c.JSON(200, service.GetAllPodcasts(sorting))
+	switch sort := strings.ToLower(query.Get("sort")); sort {
+	case DateAdded:
+		sorting = "created_at"
+	case Name:
+		sorting = "title"
+	case LastEpisode:
+		sorting = "last_episode"
 	}
-}
-
-func GetPodcastById(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
-
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-
-		var podcast db.Podcast
-
-		err := db.GetPodcastById(searchByIdQuery.Id, &podcast)
-		fmt.Println(err)
-		c.JSON(200, podcast)
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
+	if order == Desc {
+		sorting = fmt.Sprintf("%s desc", sorting)
 	}
+
+	writeJSON(w, http.StatusOK, service.GetAllPodcasts(sorting))
 }
 
-func PausePodcastById(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
+func GetPodcastById(w http.ResponseWriter, r *http.Request) {
+	var podcast db.Podcast
+	err := db.GetPodcastById(r.PathValue("id"), &podcast)
+	fmt.Println(err)
 
-		err := service.TogglePodcastPause(searchByIdQuery.Id, true)
-		if err != nil {
-			c.JSON(http.StatusBadRequest, err)
-			return
-		}
-		c.JSON(200, gin.H{})
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
+	writeJSON(w, http.StatusOK, podcast)
+}
+
+func PausePodcastById(w http.ResponseWriter, r *http.Request) {
+	err := service.TogglePodcastPause(r.PathValue("id"), true)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, err)
+
+		return
 	}
+
+	ok(w)
 }
-func UnpausePodcastById(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-		err := service.TogglePodcastPause(searchByIdQuery.Id, false)
-		if err != nil {
-			c.JSON(http.StatusBadRequest, err)
-			return
-		}
-		c.JSON(200, gin.H{})
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
+
+func UnpausePodcastById(w http.ResponseWriter, r *http.Request) {
+	err := service.TogglePodcastPause(r.PathValue("id"), false)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, err)
+
+		return
 	}
+
+	ok(w)
 }
 
-func DeletePodcastById(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
+func DeletePodcastById(w http.ResponseWriter, r *http.Request) {
+	service.DeletePodcast(r.PathValue("id"), true)
 
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-
-		service.DeletePodcast(searchByIdQuery.Id, true)
-		c.JSON(http.StatusNoContent, gin.H{})
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-	}
+	writeJSON(w, http.StatusNoContent, nil)
 }
 
-func DeleteOnlyPodcastById(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
+func DeleteOnlyPodcastById(w http.ResponseWriter, r *http.Request) {
+	service.DeletePodcast(r.PathValue("id"), false)
 
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-
-		service.DeletePodcast(searchByIdQuery.Id, false)
-		c.JSON(http.StatusNoContent, gin.H{})
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-	}
+	writeJSON(w, http.StatusNoContent, nil)
 }
 
-func DeletePodcastEpisodesById(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
+func DeletePodcastEpisodesById(w http.ResponseWriter, r *http.Request) {
+	service.DeletePodcastEpisodes(r.PathValue("id"))
 
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-
-		service.DeletePodcastEpisodes(searchByIdQuery.Id)
-		c.JSON(http.StatusNoContent, gin.H{})
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-	}
-}
-func DeletePodcasDeleteOnlyPodcasttEpisodesById(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
-
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-
-		service.DeletePodcastEpisodes(searchByIdQuery.Id)
-		c.JSON(http.StatusNoContent, gin.H{})
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-	}
+	writeJSON(w, http.StatusNoContent, nil)
 }
 
-func GetPodcastItemsByPodcastId(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
+func GetPodcastItemsByPodcastId(w http.ResponseWriter, r *http.Request) {
+	var podcastItems []db.PodcastItem
+	err := db.GetAllPodcastItemsByPodcastId(r.PathValue("id"), &podcastItems)
+	fmt.Println(err)
 
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-
-		var podcastItems []db.PodcastItem
-
-		err := db.GetAllPodcastItemsByPodcastId(searchByIdQuery.Id, &podcastItems)
-		fmt.Println(err)
-		c.JSON(200, podcastItems)
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-	}
+	writeJSON(w, http.StatusOK, podcastItems)
 }
 
-func DownloadAllEpisodesByPodcastId(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
+func DownloadAllEpisodesByPodcastId(w http.ResponseWriter, r *http.Request) {
+	err := service.SetAllEpisodesToDownload(r.PathValue("id"))
+	fmt.Println(err)
+	go service.RefreshEpisodes()
 
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-
-		err := service.SetAllEpisodesToDownload(searchByIdQuery.Id)
-		fmt.Println(err)
-		go service.RefreshEpisodes()
-		c.JSON(200, gin.H{})
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-	}
+	ok(w)
 }
 
-func GetAllPodcastItems(c *gin.Context) {
-	var filter model.EpisodesFilter
-	err := c.ShouldBindQuery(&filter)
+func GetAllPodcastItems(w http.ResponseWriter, r *http.Request) {
+	filter, err := parseEpisodesFilter(r.URL.Query())
 	if err != nil {
 		fmt.Println(err.Error())
 	}
 	filter.VerifyPaginationValues()
 	if podcastItems, totalCount, err := db.GetPaginatedPodcastItemsNew(filter); err == nil {
 		filter.SetCounts(totalCount)
-		toReturn := gin.H{
+		toReturn := map[string]any{
 			"podcastItems": podcastItems,
 			"filter":       &filter,
 		}
-		c.JSON(http.StatusOK, toReturn)
+		writeJSON(w, http.StatusOK, toReturn)
 	} else {
-		c.JSON(http.StatusBadRequest, err)
-	}
-
-}
-
-func GetPodcastItemById(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
-
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-
-		var podcast db.PodcastItem
-
-		err := db.GetPodcastItemById(searchByIdQuery.Id, &podcast)
-		fmt.Println(err)
-		c.JSON(200, podcast)
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
+		writeJSON(w, http.StatusBadRequest, err)
 	}
 }
 
-func GetPodcastItemImageById(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
+func GetPodcastItemById(w http.ResponseWriter, r *http.Request) {
+	var podcast db.PodcastItem
+	err := db.GetPodcastItemById(r.PathValue("id"), &podcast)
+	fmt.Println(err)
 
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
+	writeJSON(w, http.StatusOK, podcast)
+}
 
-		var podcast db.PodcastItem
-
-		err := db.GetPodcastItemById(searchByIdQuery.Id, &podcast)
-		if err == nil {
-			if _, err = os.Stat(podcast.LocalImage); os.IsNotExist(err) {
-				c.Redirect(302, podcast.Image)
-			} else {
-				c.File(podcast.LocalImage)
-			}
+func GetPodcastItemImageById(w http.ResponseWriter, r *http.Request) {
+	var podcast db.PodcastItem
+	err := db.GetPodcastItemById(r.PathValue("id"), &podcast)
+	if err == nil {
+		if _, err = os.Stat(podcast.LocalImage); os.IsNotExist(err) {
+			http.Redirect(w, r, podcast.Image, http.StatusFound)
+		} else {
+			http.ServeFile(w, r, podcast.LocalImage)
 		}
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
 	}
 }
 
-func GetPodcastImageById(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
-
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-
-		var podcast db.Podcast
-
-		err := db.GetPodcastById(searchByIdQuery.Id, &podcast)
-		if err == nil {
-			localPath := service.GetPodcastLocalImagePath(podcast.Image, podcast.Title)
-			if _, err = os.Stat(localPath); os.IsNotExist(err) {
-				c.Redirect(302, podcast.Image)
-			} else {
-				c.File(localPath)
-			}
+func GetPodcastImageById(w http.ResponseWriter, r *http.Request) {
+	var podcast db.Podcast
+	err := db.GetPodcastById(r.PathValue("id"), &podcast)
+	if err == nil {
+		localPath := service.GetPodcastLocalImagePath(podcast.Image, podcast.Title)
+		if _, err = os.Stat(localPath); os.IsNotExist(err) {
+			http.Redirect(w, r, podcast.Image, http.StatusFound)
+		} else {
+			http.ServeFile(w, r, localPath)
 		}
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
 	}
 }
 
-func GetPodcastItemFileById(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
-
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-
-		var podcast db.PodcastItem
-
-		err := db.GetPodcastItemById(searchByIdQuery.Id, &podcast)
-		if err == nil {
-			if _, err = os.Stat(podcast.DownloadPath); !os.IsNotExist(err) {
-				c.Header("Content-Description", "File Transfer")
-				c.Header("Content-Transfer-Encoding", "binary")
-				c.Header("Content-Disposition", "attachment; filename="+path.Base(podcast.DownloadPath))
-				c.Header("Content-Type", GetFileContentType(podcast.DownloadPath))
-				c.File(podcast.DownloadPath)
-			} else {
-				c.Redirect(302, podcast.FileURL)
-			}
+func GetPodcastItemFileById(w http.ResponseWriter, r *http.Request) {
+	var podcast db.PodcastItem
+	err := db.GetPodcastItemById(r.PathValue("id"), &podcast)
+	if err == nil {
+		if _, err = os.Stat(podcast.DownloadPath); !os.IsNotExist(err) {
+			w.Header().Set("Content-Description", "File Transfer")
+			w.Header().Set("Content-Transfer-Encoding", "binary")
+			w.Header().Set("Content-Disposition", "attachment; filename="+path.Base(podcast.DownloadPath))
+			w.Header().Set("Content-Type", GetFileContentType(podcast.DownloadPath))
+			http.ServeFile(w, r, podcast.DownloadPath)
+		} else {
+			http.Redirect(w, r, podcast.FileURL, http.StatusFound)
 		}
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
 	}
 }
 
@@ -305,156 +197,122 @@ func GetFileContentType(filePath string) string {
 	if err != nil {
 		return "application/octet-stream"
 	}
+
 	defer file.Close()
 	buffer := make([]byte, 512)
 	if _, err := file.Read(buffer); err != nil {
 		return "application/octet-stream"
 	}
+
 	return http.DetectContentType(buffer)
 }
 
-func MarkPodcastItemAsUnplayed(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
-
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-		service.SetPodcastItemPlayedStatus(searchByIdQuery.Id, false)
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-	}
-}
-func MarkPodcastItemAsPlayed(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
-
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-		service.SetPodcastItemPlayedStatus(searchByIdQuery.Id, true)
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-	}
-}
-func BookmarkPodcastItem(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
-
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-		service.SetPodcastItemBookmarkStatus(searchByIdQuery.Id, true)
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-	}
-}
-func UnbookmarkPodcastItem(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
-
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-		service.SetPodcastItemBookmarkStatus(searchByIdQuery.Id, false)
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-	}
-}
-func PatchPodcastItemById(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
-
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-
-		var podcast db.PodcastItem
-
-		err := db.GetPodcastItemById(searchByIdQuery.Id, &podcast)
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-			return
-		}
-
-		var input PatchPodcastItem
-
-		if err := c.ShouldBindJSON(&input); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-
-		db.DB.Model(&podcast).Updates(input)
-		c.JSON(200, podcast)
-
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-	}
+func MarkPodcastItemAsUnplayed(w http.ResponseWriter, r *http.Request) {
+	service.SetPodcastItemPlayedStatus(r.PathValue("id"), false)
 }
 
-func DownloadPodcastItem(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
-
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-		go service.DownloadSingleEpisode(searchByIdQuery.Id)
-		c.JSON(200, gin.H{})
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-	}
-}
-func DeletePodcastItem(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
-
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-
-		go service.DeleteEpisodeFile(searchByIdQuery.Id)
-		c.JSON(200, gin.H{})
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-	}
+func MarkPodcastItemAsPlayed(w http.ResponseWriter, r *http.Request) {
+	service.SetPodcastItemPlayedStatus(r.PathValue("id"), true)
 }
 
-func AddPodcast(c *gin.Context) {
+func BookmarkPodcastItem(w http.ResponseWriter, r *http.Request) {
+	service.SetPodcastItemBookmarkStatus(r.PathValue("id"), true)
+}
+
+func UnbookmarkPodcastItem(w http.ResponseWriter, r *http.Request) {
+	service.SetPodcastItemBookmarkStatus(r.PathValue("id"), false)
+}
+
+func PatchPodcastItemById(w http.ResponseWriter, r *http.Request) {
+	var podcast db.PodcastItem
+	err := db.GetPodcastItemById(r.PathValue("id"), &podcast)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid request"})
+
+		return
+	}
+
+	var input PatchPodcastItem
+	if err := decodeJSON(r, &input); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+
+		return
+	}
+
+	db.DB.Model(&podcast).Updates(input)
+	writeJSON(w, http.StatusOK, podcast)
+}
+
+func DownloadPodcastItem(w http.ResponseWriter, r *http.Request) {
+	go service.DownloadSingleEpisode(r.PathValue("id"))
+
+	ok(w)
+}
+
+func DeletePodcastItem(w http.ResponseWriter, r *http.Request) {
+	go service.DeleteEpisodeFile(r.PathValue("id"))
+
+	ok(w)
+}
+
+func AddPodcast(w http.ResponseWriter, r *http.Request) {
 	var addPodcastData AddPodcastData
-	err := c.ShouldBindJSON(&addPodcastData)
+	err := decodeJSON(r, &addPodcastData)
+	if err == nil && addPodcastData.Url == "" {
+		err = errors.New("url is required")
+	}
 	if err == nil {
 		pod, err := service.AddPodcast(addPodcastData.Url)
 		if err == nil {
 			go service.RefreshEpisodes()
-			c.JSON(200, pod)
+			writeJSON(w, http.StatusOK, pod)
 		} else {
 			if v, ok := err.(*model.PodcastAlreadyExistsError); ok {
-				c.JSON(409, gin.H{"message": v.Error()})
+				writeJSON(w, http.StatusConflict, map[string]any{"message": v.Error()})
 			} else {
 				log.Println(err.Error())
-				c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+				writeJSON(w, http.StatusBadRequest, map[string]any{"message": err.Error()})
 			}
 		}
 	} else {
 		log.Println(err.Error())
-		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"message": err.Error()})
 	}
 }
 
-func GetAllTags(c *gin.Context) {
+func GetAllTags(w http.ResponseWriter, r *http.Request) {
 	tags, err := db.GetAllTags("")
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"message": err.Error()})
 	} else {
-		c.JSON(200, tags)
-	}
-
-}
-
-func GetTagById(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-		tag, err := db.GetTagById(searchByIdQuery.Id)
-		if err == nil {
-			c.JSON(200, tag)
-		}
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
+		writeJSON(w, http.StatusOK, tags)
 	}
 }
 
-func getBaseUrl(c *gin.Context) string {
-	setting := c.MustGet("setting").(*db.Setting)
-	if setting.BaseUrl == "" {
-		url := location.Get(c)
-		return fmt.Sprintf("%s://%s", url.Scheme, url.Host)
+func GetTagById(w http.ResponseWriter, r *http.Request) {
+	tag, err := db.GetTagById(r.PathValue("id"))
+	if err == nil {
+		writeJSON(w, http.StatusOK, tag)
 	}
-	return setting.BaseUrl
 }
 
-func createRss(items []db.PodcastItem, title, description, image string, c *gin.Context) model.RssPodcastData {
+func getBaseUrl(r *http.Request) string {
+	if setting := currentSetting(r); setting.BaseUrl != "" {
+		return setting.BaseUrl
+	}
+
+	scheme := "http"
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		scheme = "https"
+	}
+	host := cmp.Or(r.Header.Get("X-Forwarded-For"), r.Header.Get("X-Host"), r.Host, "localhost:8080")
+
+	return scheme + "://" + host
+}
+
+func createRss(items []db.PodcastItem, title, description, image string, r *http.Request) model.RssPodcastData {
 	var rssItems []model.RssItem
-	url := getBaseUrl(c)
+	url := getBaseUrl(r)
 	for _, item := range items {
 		rssItem := model.RssItem{
 			Title:       item.Title,
@@ -506,142 +364,119 @@ func createRss(items []db.PodcastItem, title, description, image string, c *gin.
 	}
 }
 
-func GetRssForPodcastById(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-		var podcast db.Podcast
-		err := db.GetPodcastById(searchByIdQuery.Id, &podcast)
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-		}
-		var podIds []string
-		podIds = append(podIds, searchByIdQuery.Id)
-		items := *service.GetAllPodcastItemsByPodcastIds(podIds)
+func GetRssForPodcastById(w http.ResponseWriter, r *http.Request) {
+	var podcast db.Podcast
+	err := db.GetPodcastById(r.PathValue("id"), &podcast)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid request"})
+	}
 
-		description := podcast.Summary
-		title := podcast.Title
-
-		if err == nil {
-			c.XML(200, createRss(items, title, description, podcast.Image, c))
-		}
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
+	var podIds []string
+	podIds = append(podIds, r.PathValue("id"))
+	items := *service.GetAllPodcastItemsByPodcastIds(podIds)
+	description := podcast.Summary
+	title := podcast.Title
+	if err == nil {
+		writeXML(w, createRss(items, title, description, podcast.Image, r))
 	}
 }
-func GetRssForTagById(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-		tag, err := db.GetTagById(searchByIdQuery.Id)
-		var podIds []string
-		for _, pod := range tag.Podcasts {
-			podIds = append(podIds, pod.ID)
-		}
-		items := *service.GetAllPodcastItemsByPodcastIds(podIds)
 
-		description := fmt.Sprintf("Playing episodes with tag : %s", tag.Label)
-		title := fmt.Sprintf(" %s | Podgrab", tag.Label)
-
-		if err == nil {
-			c.XML(200, createRss(items, title, description, "", c))
-		}
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
+func GetRssForTagById(w http.ResponseWriter, r *http.Request) {
+	tag, err := db.GetTagById(r.PathValue("id"))
+	var podIds []string
+	for _, pod := range tag.Podcasts {
+		podIds = append(podIds, pod.ID)
+	}
+	items := *service.GetAllPodcastItemsByPodcastIds(podIds)
+	description := fmt.Sprintf("Playing episodes with tag : %s", tag.Label)
+	title := fmt.Sprintf(" %s | Podgrab", tag.Label)
+	if err == nil {
+		writeXML(w, createRss(items, title, description, "", r))
 	}
 }
-func GetRss(c *gin.Context) {
+
+func GetRss(w http.ResponseWriter, r *http.Request) {
 	var items []db.PodcastItem
-
 	if err := db.GetAllPodcastItems(&items); err != nil {
 		fmt.Println(err.Error())
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid request"})
 	}
 
 	title := "Podgrab"
 	description := "Pograb playlist"
 
-	c.XML(200, createRss(items, title, description, "", c))
-
+	writeXML(w, createRss(items, title, description, "", r))
 }
-func DeleteTagById(c *gin.Context) {
-	var searchByIdQuery SearchByIdQuery
-	if c.ShouldBindUri(&searchByIdQuery) == nil {
-		err := service.DeleteTag(searchByIdQuery.Id)
-		if err == nil {
-			c.JSON(http.StatusNoContent, gin.H{})
-		}
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
+
+func DeleteTagById(w http.ResponseWriter, r *http.Request) {
+	err := service.DeleteTag(r.PathValue("id"))
+	if err == nil {
+		writeJSON(w, http.StatusNoContent, nil)
 	}
 }
-func AddTag(c *gin.Context) {
+
+func AddTag(w http.ResponseWriter, r *http.Request) {
 	var addTagData AddTagData
-	err := c.ShouldBindJSON(&addTagData)
+	err := decodeJSON(r, &addTagData)
+	if err == nil && addTagData.Label == "" {
+		err = errors.New("label is required")
+	}
 	if err == nil {
 		tag, err := service.AddTag(addTagData.Label, addTagData.Description)
 		if err == nil {
-			c.JSON(200, tag)
+			writeJSON(w, http.StatusOK, tag)
 		} else {
 			if v, ok := err.(*model.TagAlreadyExistsError); ok {
-				c.JSON(409, gin.H{"message": v.Error()})
+				writeJSON(w, http.StatusConflict, map[string]any{"message": v.Error()})
 			} else {
 				log.Println(err.Error())
-				c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+				writeJSON(w, http.StatusBadRequest, map[string]any{"message": err.Error()})
 			}
 		}
 	} else {
 		log.Println(err.Error())
-		c.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"message": err.Error()})
 	}
 }
 
-func AddTagToPodcast(c *gin.Context) {
-	var addRemoveTagQuery AddRemoveTagQuery
-
-	if c.ShouldBindUri(&addRemoveTagQuery) == nil {
-		err := db.AddTagToPodcast(addRemoveTagQuery.Id, addRemoveTagQuery.TagId)
-		if err == nil {
-			c.JSON(200, gin.H{})
-		}
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-	}
-}
-
-func RemoveTagFromPodcast(c *gin.Context) {
-	var addRemoveTagQuery AddRemoveTagQuery
-
-	if c.ShouldBindUri(&addRemoveTagQuery) == nil {
-		err := db.RemoveTagFromPodcast(addRemoveTagQuery.Id, addRemoveTagQuery.TagId)
-		if err == nil {
-			c.JSON(200, gin.H{})
-		}
-	} else {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-	}
-}
-
-func UpdateSetting(c *gin.Context) {
-	var model SettingModel
-	err := c.ShouldBind(&model)
-
+func AddTagToPodcast(w http.ResponseWriter, r *http.Request) {
+	err := db.AddTagToPodcast(r.PathValue("id"), r.PathValue("tagId"))
 	if err == nil {
+		ok(w)
+	}
+}
 
-		err = service.UpdateSettings(model.DownloadOnAdd, model.InitialDownloadCount,
-			model.AutoDownload, model.AppendDateToFileName, model.AppendEpisodeNumberToFileName,
-			model.DarkMode, model.DownloadEpisodeImages, model.GenerateNFOFile, model.DontDownloadDeletedFromDisk, model.BaseUrl,
-			model.MaxDownloadConcurrency, model.UserAgent,
+func RemoveTagFromPodcast(w http.ResponseWriter, r *http.Request) {
+	err := db.RemoveTagFromPodcast(r.PathValue("id"), r.PathValue("tagId"))
+	if err == nil {
+		ok(w)
+	}
+}
+
+func UpdateSetting(w http.ResponseWriter, r *http.Request) {
+	settings, err := parseSettings(r)
+	if err == nil {
+		err = service.UpdateSettings(
+			settings.DownloadOnAdd,
+			settings.InitialDownloadCount,
+			settings.AutoDownload,
+			settings.AppendDateToFileName,
+			settings.AppendEpisodeNumberToFileName,
+			settings.DarkMode,
+			settings.DownloadEpisodeImages,
+			settings.GenerateNFOFile,
+			settings.DontDownloadDeletedFromDisk,
+			settings.BaseUrl,
+			settings.MaxDownloadConcurrency,
+			settings.UserAgent,
 		)
 		if err == nil {
-			c.JSON(200, gin.H{"message": "Success"})
-
+			writeJSON(w, http.StatusOK, map[string]any{"message": "Success"})
 		} else {
-
-			c.JSON(http.StatusBadRequest, err)
-
+			writeJSON(w, http.StatusBadRequest, err)
 		}
 	} else {
 		fmt.Println(err.Error())
-		c.JSON(http.StatusBadRequest, err)
+		writeJSON(w, http.StatusBadRequest, err)
 	}
-
 }
