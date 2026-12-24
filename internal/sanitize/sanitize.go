@@ -371,7 +371,7 @@ func cleanString(s string, r *regexp.Regexp) string {
 	s = separators.ReplaceAllString(s, "-")
 
 	// Remove all other unrecognised characters - NB we do allow any printable characters
-	s = r.ReplaceAllString(s, "")
+	//s = r.ReplaceAllString(s, "")
 
 	// Remove any multiple dashes caused by replacements above
 	s = dashes.ReplaceAllString(s, "-")

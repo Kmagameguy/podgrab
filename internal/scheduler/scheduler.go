@@ -42,7 +42,7 @@ func (s *Scheduler) EveryNDaysAtMidnight(name string, days int, fn func()) {
 }
 
 func (s *Scheduler) add(name string, next func(time.Time) time.Time, fn func()) {
- 	s.jobs = append(s.jobs, &job{name: name, next: next, fn: fn})
+	s.jobs = append(s.jobs, &job{name: name, next: next, fn: fn})
 }
 
 func (s *Scheduler) Run(ctx context.Context) {

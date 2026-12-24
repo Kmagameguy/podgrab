@@ -8,12 +8,12 @@ import (
 	"path"
 	"strings"
 
+	"github.com/gin-contrib/location"
 	"github.com/kmagameguy/podgrab/model"
 	"github.com/kmagameguy/podgrab/service"
-	"github.com/gin-contrib/location"
 
-	"github.com/kmagameguy/podgrab/db"
 	"github.com/gin-gonic/gin"
+	"github.com/kmagameguy/podgrab/db"
 )
 
 const (

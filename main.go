@@ -10,13 +10,13 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/gin-contrib/location"
+	"github.com/gin-gonic/gin"
+	_ "github.com/joho/godotenv/autoload"
 	"github.com/kmagameguy/podgrab/controllers"
 	"github.com/kmagameguy/podgrab/db"
 	"github.com/kmagameguy/podgrab/internal/scheduler"
 	"github.com/kmagameguy/podgrab/service"
-	"github.com/gin-contrib/location"
-	"github.com/gin-gonic/gin"
-	_ "github.com/joho/godotenv/autoload"
 )
 
 func main() {
@@ -27,6 +27,16 @@ func main() {
 	} else {
 		db.Migrate()
 	}
+
+	go controllers.HandleWebsocketMessages()
+	go assetEnv()
+	go initCron()
+
+	// listen and serve on 0.0.0.0:8080
+	newRouter().Run()
+}
+
+func newRouter() *gin.Engine {
 	r := gin.Default()
 
 	r.Use(setupSettings())
@@ -40,6 +50,7 @@ func main() {
 			for i := 0; i < n; i++ {
 				result[i] = start + i
 			}
+
 			return result
 		},
 		"removeStartingSlash": func(raw string) string {
@@ -47,6 +58,7 @@ func main() {
 			if string(raw[0]) == "/" {
 				return raw
 			}
+
 			return "/" + raw
 		},
 		"isDateNull": func(raw time.Time) bool {
@@ -61,7 +73,6 @@ func main() {
 		},
 		"naturalDate": func(raw time.Time) string {
 			return service.NatualTime(time.Now(), raw)
-			//return raw.Format("Jan 2 2006")
 		},
 		"latestEpisodeDate": func(podcastItems []db.PodcastItem) string {
 			var latest time.Time
@@ -70,6 +81,7 @@ func main() {
 					latest = item.PubDate
 				}
 			}
+
 			return latest.Format("Jan 2 2006")
 		},
 		"downloadedEpisodes": func(podcastItems []db.PodcastItem) int {
@@ -79,6 +91,7 @@ func main() {
 					count++
 				}
 			}
+
 			return count
 		},
 		"downloadingEpisodes": func(podcastItems []db.PodcastItem) int {
@@ -88,6 +101,7 @@ func main() {
 					count++
 				}
 			}
+
 			return count
 		},
 		"formatFileSize": func(inputSize int64) string {
@@ -96,18 +110,22 @@ func main() {
 			if size < divisor {
 				return fmt.Sprintf("%.0f bytes", size)
 			}
+
 			size = size / divisor
 			if size < divisor {
 				return fmt.Sprintf("%.2f KB", size)
 			}
+
 			size = size / divisor
 			if size < divisor {
 				return fmt.Sprintf("%.2f MB", size)
 			}
+
 			size = size / divisor
 			if size < divisor {
 				return fmt.Sprintf("%.2f GB", size)
 			}
+
 			size = size / divisor
 			return fmt.Sprintf("%.2f TB", size)
 		},
@@ -115,6 +133,7 @@ func main() {
 			if total <= 0 {
 				return ""
 			}
+
 			mins := total / 60
 			secs := total % 60
 			hrs := 0
@@ -125,12 +144,12 @@ func main() {
 			if hrs > 0 {
 				return fmt.Sprintf("%02d:%02d:%02d", hrs, mins, secs)
 			}
+
 			return fmt.Sprintf("%02d:%02d", mins, secs)
 		},
 	}
 	tmpl := template.Must(template.New("main").Funcs(funcMap).ParseGlob("client/*"))
 
-	//r.LoadHTMLGlob("client/*")
 	r.SetHTMLTemplate(tmpl)
 
 	pass := os.Getenv("PASSWORD")
@@ -199,14 +218,10 @@ func main() {
 	r.GET("/ws", func(c *gin.Context) {
 		controllers.Wshandler(c.Writer, c.Request)
 	})
-	go controllers.HandleWebsocketMessages()
 
-	go assetEnv()
-	go intiCron()
-
-	r.Run() // listen and serve on 0.0.0.0:8080 (for windows "localhost:8080")
-
+	return r
 }
+
 func setupSettings() gin.HandlerFunc {
 	return func(c *gin.Context) {
 
@@ -218,7 +233,7 @@ func setupSettings() gin.HandlerFunc {
 	}
 }
 
-func intiCron() {
+func initCron() {
 	checkFrequency, err := strconv.Atoi(os.Getenv("CHECK_FREQUENCY"))
 	if err != nil {
 		checkFrequency = 30
@@ -230,12 +245,12 @@ func intiCron() {
 	service.UnlockMissedJobs()
 	every := time.Duration(checkFrequency) * time.Minute
 	s := scheduler.New()
- 	s.Every("RefreshEpisodes", every, logJobError("RefreshEpisodes", service.RefreshEpisodes))
- 	s.Every("CheckMissingFiles", every, logJobError("CheckMissingFiles", service.CheckMissingFiles))
- 	s.Every("UnlockMissedJobs", every*2, service.UnlockMissedJobs)
- 	s.Every("UpdateAllFileSizes", every*3, service.UpdateAllFileSizes)
- 	s.Every("DownloadMissingImages", every, logJobError("DownloadMissingImages", service.DownloadMissingImages))
- 	s.EveryNDaysAtMidnight("CreateBackup", 2, logJobError("CreateBackup", func() error {
+	s.Every("RefreshEpisodes", every, logJobError("RefreshEpisodes", service.RefreshEpisodes))
+	s.Every("CheckMissingFiles", every, logJobError("CheckMissingFiles", service.CheckMissingFiles))
+	s.Every("UnlockMissedJobs", every*2, service.UnlockMissedJobs)
+	s.Every("UpdateAllFileSizes", every*3, service.UpdateAllFileSizes)
+	s.Every("DownloadMissingImages", every, logJobError("DownloadMissingImages", service.DownloadMissingImages))
+	s.EveryNDaysAtMidnight("CreateBackup", 2, logJobError("CreateBackup", func() error {
 		_, err := service.CreateBackup()
 		return err
 	}))

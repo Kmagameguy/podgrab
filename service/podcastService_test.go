@@ -1,0 +1,652 @@
+package service_test
+
+// These tests record what the app does today. Tests that involve known bugs
+// are commented with things like: "Current behavior, not desired" just so they're
+// captured. Remember to update or remove these tests once the bug(s) are addressed.
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/kmagameguy/podgrab/db"
+	"github.com/kmagameguy/podgrab/internal/fakefeed"
+	"github.com/kmagameguy/podgrab/model"
+	"github.com/kmagameguy/podgrab/service"
+)
+
+// Helpers shared by the tests in this package.
+
+func newLibrary(t *testing.T) (data string, feeds *fakefeed.Server) {
+	t.Helper()
+	data = t.TempDir()
+	t.Setenv("CONFIG", t.TempDir())
+	t.Setenv("DATA", data)
+	t.Setenv("PUID", "")
+	t.Setenv("PGID", "")
+	conn, err := db.Init()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	db.Migrate()
+	t.Cleanup(func() {
+		if s, err := conn.DB(); err == nil {
+			s.Close()
+		}
+	})
+
+	return data, fakefeed.New(t)
+}
+
+func configure(t *testing.T, change func(*db.Setting)) {
+	t.Helper()
+	s := db.GetOrCreateSetting()
+	change(s)
+	if err := db.UpdateSettings(s); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func addPodcast(t *testing.T, title, feedURL string) db.Podcast {
+	t.Helper()
+	p := db.Podcast{Title: title, URL: feedURL}
+	if err := db.CreatePodcast(&p); err != nil {
+		t.Fatal(err)
+	}
+
+	return p
+}
+
+func addEpisode(t *testing.T, item db.PodcastItem) db.PodcastItem {
+	t.Helper()
+	if err := db.CreatePodcastItem(&item); err != nil {
+		t.Fatal(err)
+	}
+
+	return item
+}
+
+func addDownloaded(t *testing.T, p db.Podcast, path string) db.PodcastItem {
+	t.Helper()
+	write(t, path, "original")
+
+	return addEpisode(t, db.PodcastItem{PodcastID: p.ID, DownloadPath: path, DownloadStatus: db.Downloaded})
+}
+
+func queue(t *testing.T, p db.Podcast, feeds *fakefeed.Server, title string) db.PodcastItem {
+	t.Helper()
+
+	return addEpisode(t, db.PodcastItem{PodcastID: p.ID, Title: title, FileURL: feeds.URL + "/media/" + title + ".mp3", DownloadStatus: db.NotDownloaded})
+}
+
+func downloadQueue(t *testing.T) {
+	t.Helper()
+	if err := service.DownloadMissingEpisodes(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o666); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func read(path string) string {
+	b, _ := os.ReadFile(path)
+
+	return string(b)
+}
+
+func gone(path string) bool {
+	_, err := os.Stat(path)
+
+	return os.IsNotExist(err)
+}
+
+func reload(id string) db.PodcastItem {
+	return *service.GetPodcastItemById(id)
+}
+
+func episodes(t *testing.T, p db.Podcast) map[string]db.PodcastItem {
+	t.Helper()
+	var items []db.PodcastItem
+	if err := db.GetAllPodcastItemsByPodcastId(p.ID, &items); err != nil {
+		t.Fatal(err)
+	}
+
+	m := map[string]db.PodcastItem{}
+	for _, i := range items {
+		if _, dup := m[i.GUID]; dup {
+			t.Fatalf("episode %q was recorded twice", i.GUID)
+		}
+		m[i.GUID] = i
+	}
+
+	return m
+}
+
+func TestAddPodcast(t *testing.T) {
+	data, feeds := newLibrary(t)
+	configure(t, func(s *db.Setting) { s.GenerateNFOFile = true })
+	url := feeds.Show("s", "Show", fakefeed.Ep("s", 1, 1, "A"))
+	p, err := service.AddPodcast(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Title != "Show" || p.Author != "Author of s" || p.Summary != "About s" || p.Image != feeds.URL+"/img/s.jpg" || p.URL != url {
+		t.Errorf("stored %+v", p)
+	}
+
+	fakefeed.Eventually(t, "cover art and album.nfo", func() bool {
+		return read(filepath.Join(data, "Show", "folder.jpg")) != "" && read(filepath.Join(data, "Show", "album.nfo")) != ""
+	})
+
+	var exists *model.PodcastAlreadyExistsError
+	if _, err := service.AddPodcast(url); !errors.As(err, &exists) {
+		t.Errorf("adding it twice: %v", err)
+	}
+	if _, err := service.AddPodcast(feeds.FeedURL("nope")); err == nil {
+		t.Error("a missing feed was accepted")
+	}
+}
+
+func threeEpisodes(f *fakefeed.Server) string {
+	return f.Show("s", "Show", fakefeed.Ep("s", 3, 3, "C"), fakefeed.Ep("s", 2, 2, "B"), fakefeed.Ep("s", 1, 1, "A"))
+}
+
+func refresh(t *testing.T, p db.Podcast, newPodcast bool) {
+	t.Helper()
+	if err := service.AddPodcastItems(&p, newPodcast); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRefresh_KnownEpisodesAreMatchedByGUIDAndLeftAlone(t *testing.T) {
+	_, feeds := newLibrary(t)
+	p := addPodcast(t, "Show", threeEpisodes(feeds))
+	refresh(t, p, true)
+	before := episodes(t, p)
+	service.SetPodcastItemAsDownloaded(before["s-guid-3"].ID, "/somewhere/3.mp3")
+	service.SetPodcastItemAsNotDownloaded(before["s-guid-2"].ID, db.Deleted)
+	service.SetPodcastItemPlayedStatus(before["s-guid-1"].ID, true)
+	before = episodes(t, p)
+
+	// Hosts often rewrite titles, addresses, and dates of old episodes.
+	moved := []fakefeed.Episode{fakefeed.Ep("s", 3, 20, "C (remastered)"), fakefeed.Ep("s", 2, 21, "B2"), fakefeed.Ep("s", 1, 22, "A2")}
+	for i := range moved {
+		moved[i].AudioPath = "/media/new-cdn" + moved[i].AudioPath[len("/media"):]
+	}
+	feeds.Show("s", "Show", moved...)
+	refresh(t, p, false)
+	after := episodes(t, p)
+	if len(after) != 3 {
+		t.Fatalf("%d episodes, want 3", len(after))
+	}
+
+	for guid, b := range before {
+		a := after[guid]
+		if a.ID != b.ID || a.Title != b.Title || a.FileURL != b.FileURL || a.DownloadStatus != b.DownloadStatus ||
+			a.DownloadPath != b.DownloadPath || a.IsPlayed != b.IsPlayed {
+			t.Errorf("%s changed\nbefore %+v\nafter  %+v", guid, b, a)
+		}
+	}
+}
+
+func TestRefresh_WhichEpisodesGetQueued(t *testing.T) {
+	const q, s = db.NotDownloaded, db.Deleted
+	for _, c := range []struct {
+		name                    string
+		auto, onAdd, newPodcast bool
+		paused                  bool
+		initial                 int
+		want                    [3]db.DownloadStatus // newest first
+	}{
+		{"new podcast takes the newest N", true, true, true, false, 2, [3]db.DownloadStatus{q, q, s}},
+		{"initial count zero", true, true, true, false, 0, [3]db.DownloadStatus{s, s, s}},
+		{"download-on-add off", true, false, true, false, 2, [3]db.DownloadStatus{s, s, s}},
+		{"auto-download off", false, true, true, false, 2, [3]db.DownloadStatus{s, s, s}},
+		{"existing podcast ignores the limit", true, false, false, false, 1, [3]db.DownloadStatus{q, q, q}},
+		{"existing podcast, auto off", false, true, false, false, 2, [3]db.DownloadStatus{s, s, s}},
+		{"paused", true, true, false, true, 2, [3]db.DownloadStatus{s, s, s}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, feeds := newLibrary(t)
+			configure(t, func(x *db.Setting) {
+				x.AutoDownload, x.DownloadOnAdd, x.InitialDownloadCount = c.auto, c.onAdd, c.initial
+			})
+			p := addPodcast(t, "Show", threeEpisodes(feeds))
+			p.IsPaused = c.paused
+			refresh(t, p, c.newPodcast)
+			got := episodes(t, p)
+			for i, guid := range []string{"s-guid-3", "s-guid-2", "s-guid-1"} {
+				if got[guid].DownloadStatus != c.want[i] {
+					t.Errorf("%s: status %d, want %d", guid, got[guid].DownloadStatus, c.want[i])
+				}
+			}
+		})
+	}
+}
+
+func TestRefresh_ParsesDatesSummariesAndDurations(t *testing.T) {
+	_, feeds := newLibrary(t)
+	dates := []string{
+		"Tue, 05 Mar 2024 10:00:00 +0000",
+		"Tue, 5 Mar 2024 10:00:00 +0000",
+		"Tue, 05 Mar 2024 10:00:00 GMT",
+		"Tue, 5 Mar 2024 10:00:00 GMT",
+		"  Tue, 05 Mar 2024 12:00:00 +0200  ",
+	}
+	var eps []fakefeed.Episode
+	for i, d := range dates {
+		e := fakefeed.Ep("s", i, 1, "x")
+		e.PubDate = d
+		eps = append(eps, e)
+	}
+	eps[0].Summary, eps[0].Desc = "<p>Hello <b>there</b></p>", "ignored"
+	eps[1].Summary, eps[1].Desc = "", "<i>from description</i>"
+	eps[2].Duration = "01:02:03" // only plain seconds are read
+	p := addPodcast(t, "Show", feeds.Show("s", "Show", eps...))
+	refresh(t, p, false)
+	got := episodes(t, p)
+	want := time.Date(2024, 3, 5, 10, 0, 0, 0, time.UTC)
+	for i, d := range dates {
+		if g := got[eps[i].GUID].PubDate; !g.Equal(want) {
+			t.Errorf("date %q parsed as %v", d, g)
+		}
+	}
+	if s := got[eps[0].GUID].Summary; s != "Hello there" {
+		t.Errorf("summary %q", s)
+	}
+	if s := got[eps[1].GUID].Summary; s != "from description" {
+		t.Errorf("fallback summary %q", s)
+	}
+	if a, b := got[eps[0].GUID].Duration, got[eps[2].GUID].Duration; a != 600 || b != 0 {
+		t.Errorf("durations %d and %d, want 600 and 0", a, b)
+	}
+}
+
+func TestRefresh_UnreachableFeedKeepsEverything(t *testing.T) {
+	_, feeds := newLibrary(t)
+	p := addPodcast(t, "Show", threeEpisodes(feeds))
+	refresh(t, p, true)
+	for _, url := range []string{"http://127.0.0.1:1/feed", feeds.URL + "/feed/gone"} {
+		p.URL = url
+		if err := service.AddPodcastItems(&p, false); err == nil {
+			t.Errorf("%s: expected an error", url)
+		}
+		if n := len(episodes(t, p)); n != 3 {
+			t.Errorf("%s: %d episodes left, want 3", url, n)
+		}
+	}
+}
+
+func TestSetAllEpisodesToDownload_RequeuesOnlySkippedEpisodesOfThatPodcast(t *testing.T) {
+	_, feeds := newLibrary(t)
+	configure(t, func(s *db.Setting) { s.InitialDownloadCount = 1 })
+	p := addPodcast(t, "Show", threeEpisodes(feeds))
+	other := addPodcast(t, "Other", feeds.Show("o", "Other", fakefeed.Ep("o", 1, 1, "A"), fakefeed.Ep("o", 0, 1, "Z")))
+	refresh(t, p, true)
+	refresh(t, other, true)
+	service.SetPodcastItemAsDownloaded(episodes(t, p)["s-guid-3"].ID, "/x.mp3")
+	if err := service.SetAllEpisodesToDownload(p.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	got := episodes(t, p)
+	if got["s-guid-3"].DownloadStatus != db.Downloaded || got["s-guid-2"].DownloadStatus != db.NotDownloaded || got["s-guid-1"].DownloadStatus != db.NotDownloaded {
+		t.Errorf("unexpected statuses: %+v", got)
+	}
+	if episodes(t, other)["o-guid-0"].DownloadStatus != db.Deleted {
+		t.Error("another podcast's episodes were queued")
+	}
+}
+
+func TestDownloadQueue_FetchesOnlyQueuedEpisodes(t *testing.T) {
+	for _, concurrency := range []int{1, 3, 5} {
+		t.Run(fmt.Sprint(concurrency), func(t *testing.T) {
+			data, feeds := newLibrary(t)
+			configure(t, func(s *db.Setting) { s.MaxDownloadConcurrency, s.UserAgent = concurrency, "me/1" })
+			p := addPodcast(t, "Show", "u")
+			var queued []db.PodcastItem
+			for i := range 7 {
+				queued = append(queued, queue(t, p, feeds, fmt.Sprintf("e%d", i)))
+			}
+			skip := addEpisode(t, db.PodcastItem{PodcastID: p.ID, Title: "skip", FileURL: feeds.URL + "/media/skip.mp3", DownloadStatus: db.Deleted})
+			have := addDownloaded(t, p, filepath.Join(data, "Show", "Have.mp3"))
+
+			downloadQueue(t)
+			downloadQueue(t) // this should be a no-op
+
+			for _, q := range queued {
+				got := reload(q.ID)
+				body := fakefeed.Audio("/media/" + q.Title + ".mp3")
+				if got.DownloadStatus != db.Downloaded || read(got.DownloadPath) != body || got.FileSize != int64(len(body)) || got.DownloadDate.IsZero() {
+					t.Errorf("%s not recorded correctly: %+v", q.Title, got)
+				}
+			}
+			if n := feeds.MediaHits(); n != 7 {
+				t.Errorf("%d downloads, want 7", n)
+			}
+			if reload(skip.ID).DownloadStatus != db.Deleted || read(have.DownloadPath) != "original" {
+				t.Error("an episode that was not queued was touched")
+			}
+
+			for _, ua := range feeds.UserAgents() {
+				if ua != "me/1" {
+					t.Errorf("User-Agent %q", ua)
+				}
+			}
+		})
+	}
+}
+
+func TestDownloadQueue_LockStopsOverlappingRuns(t *testing.T) {
+	_, feeds := newLibrary(t)
+	item := queue(t, addPodcast(t, "Show", "u"), feeds, "a")
+	db.Lock("DownloadMissingEpisodes", 120)
+	downloadQueue(t)
+	service.UnlockMissedJobs()
+	downloadQueue(t)
+	if feeds.MediaHits() != 0 {
+		t.Fatal("downloaded while another run held the lock")
+	}
+
+	// A crash should expire the lock.
+	db.DB.Model(&db.JobLock{}).Where("name = ?", "DownloadMissingEpisodes").Update("date", time.Now().Add(-3*time.Hour))
+	service.UnlockMissedJobs()
+	downloadQueue(t)
+	if reload(item.ID).DownloadStatus != db.Downloaded {
+		t.Error("stale lock was not released")
+	}
+}
+
+// Current behavior, not desired: a failed download still counts as done. The next
+// check either re-queues it or gives up if "don't re-download" is enabled.
+func TestDownloadQueue_NetworkFailureIsRecordedAsDownloaded(t *testing.T) {
+	for _, c := range []struct {
+		dontRedownload bool
+		afterCheck     db.DownloadStatus
+	}{{false, db.NotDownloaded}, {true, db.Deleted}} {
+		t.Run(fmt.Sprintf("dontRedownload=%v", c.dontRedownload), func(t *testing.T) {
+			newLibrary(t)
+			configure(t, func(s *db.Setting) { s.DontDownloadDeletedFromDisk = c.dontRedownload })
+			p := addPodcast(t, "Show", "u")
+			item := addEpisode(t, db.PodcastItem{PodcastID: p.ID, Title: "e", FileURL: "http://127.0.0.1:1/a.mp3", DownloadStatus: db.NotDownloaded})
+			downloadQueue(t)
+			if got := reload(item.ID); got.DownloadStatus != db.Downloaded || got.DownloadPath != "" {
+				t.Errorf("status %d path %q", got.DownloadStatus, got.DownloadPath)
+			}
+
+			service.CheckMissingFiles()
+			if got := reload(item.ID).DownloadStatus; got != c.afterCheck {
+				t.Errorf("after the missing-file check: status %d, want %d", got, c.afterCheck)
+			}
+		})
+	}
+}
+
+// Current behavior, not desired: HTTP status is ignored.
+func TestDownloadQueue_ErrorPageIsSavedAsTheEpisode(t *testing.T) {
+	newLibrary(t)
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	p := addPodcast(t, "Show", "u")
+	item := addEpisode(t, db.PodcastItem{PodcastID: p.ID, Title: "e", FileURL: srv.URL + "/a.mp3", DownloadStatus: db.NotDownloaded})
+	downloadQueue(t)
+	if got := reload(item.ID); got.DownloadStatus != db.Downloaded || read(got.DownloadPath) != "404 page not found\n" {
+		t.Errorf("status %d, file %q", got.DownloadStatus, read(got.DownloadPath))
+	}
+}
+
+func TestPrefix_DateAndEpisodeNumber(t *testing.T) {
+	newLibrary(t)
+	p := addPodcast(t, "Show", "u")
+	day := func(d int) time.Time { return time.Date(2024, 3, d, 23, 0, 0, 0, time.UTC) }
+	second := addEpisode(t, db.PodcastItem{PodcastID: p.ID, PubDate: day(9)})
+	addEpisode(t, db.PodcastItem{PodcastID: p.ID, PubDate: day(1)})
+
+	for _, c := range []struct {
+		number, date bool
+		want         string
+	}{{false, false, ""}, {true, false, "2"}, {false, true, "2024-03-09"}, {true, true, "2-2024-03-09"}} {
+		got := service.GetPodcastPrefix(&second, &db.Setting{AppendEpisodeNumberToFileName: c.number, AppendDateToFileName: c.date})
+		if got != c.want {
+			t.Errorf("number=%v date=%v: prefix %q, want %q", c.number, c.date, got, c.want)
+		}
+	}
+}
+
+func TestCheckMissingFiles(t *testing.T) {
+	for _, c := range []struct {
+		dontRedownload bool
+		want           db.DownloadStatus
+	}{{false, db.NotDownloaded}, {true, db.Deleted}} {
+		t.Run(fmt.Sprintf("dontRedownload=%v", c.dontRedownload), func(t *testing.T) {
+			data, _ := newLibrary(t)
+			configure(t, func(s *db.Setting) { s.DontDownloadDeletedFromDisk = c.dontRedownload })
+			p := addPodcast(t, "Show", "u")
+			here := addDownloaded(t, p, filepath.Join(data, "99% Invisible", "Who's-There.mp3"))
+			missing := addDownloaded(t, p, filepath.Join(data, "99% Invisible", "Gone.mp3"))
+			os.Remove(missing.DownloadPath)
+			if err := service.CheckMissingFiles(); err != nil {
+				t.Fatal(err)
+			}
+			if got := reload(here.ID); got.DownloadStatus != db.Downloaded || got.DownloadPath != here.DownloadPath {
+				t.Errorf("a file that exists was marked %d", got.DownloadStatus)
+			}
+			if got := reload(missing.ID); got.DownloadStatus != c.want || got.DownloadPath != "" {
+				t.Errorf("missing file: status %d path %q", got.DownloadStatus, got.DownloadPath)
+			}
+		})
+	}
+}
+
+// two creates two podcasts with one downloaded episode each, plus artwork for the first podcast.
+func two(t *testing.T, data string) (a, b db.Podcast, ea, eb db.PodcastItem) {
+	a, b = addPodcast(t, "Alpha", "a"), addPodcast(t, "Beta", "b")
+	ea = addDownloaded(t, a, filepath.Join(data, "Alpha", "One.mp3"))
+	eb = addDownloaded(t, b, filepath.Join(data, "Beta", "One.mp3"))
+	ea.LocalImage = filepath.Join(data, "Alpha", "images", "1.jpg")
+	write(t, ea.LocalImage, "img")
+	db.UpdatePodcastItem(&ea)
+
+	return
+}
+
+func TestDeleteEpisodeFile(t *testing.T) {
+	data, _ := newLibrary(t)
+	_, _, ea, eb := two(t, data)
+	for range 2 { // a file that's already missing is not an error
+		if err := service.DeleteEpisodeFile(ea.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fakefeed.Eventually(t, "image removal", func() bool { return gone(ea.LocalImage) })
+	if got := reload(ea.ID); got.DownloadStatus != db.Deleted || !gone(ea.DownloadPath) || read(eb.DownloadPath) != "original" {
+		t.Errorf("status %d", got.DownloadStatus)
+	}
+}
+
+func TestDeletePodcastEpisodes_KeepsThePodcastAndItsHistory(t *testing.T) {
+	data, _ := newLibrary(t)
+	a, _, ea, eb := two(t, data)
+	if err := service.DeletePodcastEpisodes(a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !gone(ea.DownloadPath) || !gone(ea.LocalImage) || read(eb.DownloadPath) != "original" {
+		t.Error("wrong files removed")
+	}
+	if service.GetPodcastById(a.ID).ID == "" || reload(ea.ID).DownloadStatus != db.Deleted {
+		t.Error("podcast or episode record lost")
+	}
+}
+
+func TestDeletePodcast(t *testing.T) {
+	data, _ := newLibrary(t)
+	a, b, _, eb := two(t, data)
+	if err := service.DeletePodcast(a.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if !gone(filepath.Join(data, "Alpha")) || len(episodes(t, a)) != 0 {
+		t.Error("podcast not fully removed")
+	}
+	if read(eb.DownloadPath) != "original" || len(episodes(t, b)) != 1 {
+		t.Error("the other podcast was affected")
+	}
+	if err := service.DeletePodcast("no-such-id", true); err == nil || read(eb.DownloadPath) != "original" {
+		t.Error("deleting an unknown id must fail without touching files")
+	}
+}
+
+// Current behavior, not desired: "keep files" still removes the podcast's folder.
+func TestDeletePodcast_KeepFilesStillRemovesTheFolder(t *testing.T) {
+	data, _ := newLibrary(t)
+	p := addPodcast(t, "Show", "u")
+	item := addDownloaded(t, p, filepath.Join(data, "Show", "One.mp3"))
+	if err := service.DeletePodcast(p.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if !gone(item.DownloadPath) {
+		t.Error("the file was kept")
+	}
+}
+
+// Current behavior, not desired: a blank title makes the folder the whole DATA directory.
+func TestDeletePodcast_BlankTitleRemovesEveryFile(t *testing.T) {
+	data, _ := newLibrary(t)
+	neighbour := addDownloaded(t, addPodcast(t, "Neighbour", "n"), filepath.Join(data, "Neighbour", "One.mp3"))
+	if err := service.DeletePodcast(addPodcast(t, "", "x").ID, false); err != nil {
+		t.Log(err)
+	}
+	if !gone(neighbour.DownloadPath) {
+		t.Error("the other podcast's file survived")
+	}
+}
+
+func TestDeletePodcast_UnusualTitlesStayInsideTheirOwnFolder(t *testing.T) {
+	for _, title := range []string{"Это подкаст", "ゆるい話", "???", "...", "..", "/", "../..", "Normal"} {
+		for _, deleteFiles := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%q/files=%v", title, deleteFiles), func(t *testing.T) {
+				data, _ := newLibrary(t)
+				keep := addDownloaded(t, addPodcast(t, "Neighbour", "n"), filepath.Join(data, "Neighbour", "One.mp3"))
+				loose := filepath.Join(data, "loose-file")
+				write(t, loose, "original")
+				if err := service.DeletePodcast(addPodcast(t, title, "x").ID, deleteFiles); err != nil {
+					t.Fatal(err)
+				}
+				if read(keep.DownloadPath) != "original" || read(loose) != "original" {
+					t.Error("deleted files that belong to something else")
+				}
+			})
+		}
+	}
+}
+
+func TestUpdateAllFileSizes(t *testing.T) {
+	data, feeds := newLibrary(t)
+	p := addPodcast(t, "Show", "u")
+	onDisk := addDownloaded(t, p, filepath.Join(data, "Show", "One.mp3"))
+	remote := queue(t, p, feeds, "remote")
+	unreachable := addEpisode(t, db.PodcastItem{PodcastID: p.ID, FileURL: "http://127.0.0.1:1/a.mp3"})
+
+	service.UpdateAllFileSizes()
+
+	for name, c := range map[string]struct {
+		id   string
+		want int
+	}{
+		"on disk":     {onDisk.ID, len("original")},
+		"remote":      {remote.ID, len(fakefeed.Audio("/media/remote.mp3"))},
+		"unreachable": {unreachable.ID, 0},
+	} {
+		if got := reload(c.id).FileSize; got != int64(c.want) {
+			t.Errorf("%s: size %d, want %d", name, got, c.want)
+		}
+	}
+}
+
+// Current behavior, not desired: the job looks for a NULL local_image, but the app
+// stores an empty string instead so episodes never get their image.
+func TestDownloadMissingImages_SkipsEpisodesCreatedByTheApp(t *testing.T) {
+	_, feeds := newLibrary(t)
+	configure(t, func(s *db.Setting) { s.DownloadEpisodeImages = true })
+	p := addPodcast(t, "Show", "u")
+	item := addEpisode(t, db.PodcastItem{PodcastID: p.ID, Image: feeds.URL + "/img/e.jpg", DownloadStatus: db.Downloaded})
+	if err := service.DownloadMissingImages(); err != nil {
+		t.Fatal(err)
+	}
+	if reload(item.ID).LocalImage != "" || feeds.Hits("/img/e.jpg") != 0 {
+		t.Error("the image was downloaded")
+	}
+}
+
+func TestDownloadMissingImages_FetchesRowsWithNoValue(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		t.Run(fmt.Sprintf("enabled=%v", enabled), func(t *testing.T) {
+			data, feeds := newLibrary(t)
+			configure(t, func(s *db.Setting) { s.DownloadEpisodeImages = enabled })
+			p := addPodcast(t, "Show", "u")
+			item := addEpisode(t, db.PodcastItem{PodcastID: p.ID, Image: feeds.URL + "/img/e.jpg", DownloadStatus: db.Downloaded})
+			db.DB.Exec("update podcast_items set local_image = null")
+			if err := service.DownloadMissingImages(); err != nil {
+				t.Fatal(err)
+			}
+
+			want := ""
+			if enabled {
+				want = filepath.Join(data, "Show", "images", item.ID+".jpg")
+			}
+
+			var got string
+			db.DB.Raw("select coalesce(local_image, '') from podcast_items").Scan(&got)
+			if got != want {
+				t.Errorf("local image %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestDownloadSingleEpisode_AlsoSavesItsImageWhenEnabled(t *testing.T) {
+	_, feeds := newLibrary(t)
+	configure(t, func(s *db.Setting) { s.DownloadEpisodeImages = true })
+	p := addPodcast(t, "Show", "u")
+	item := addEpisode(t, db.PodcastItem{PodcastID: p.ID, Title: "e", FileURL: feeds.URL + "/media/e.mp3", Image: feeds.URL + "/img/e.jpg"})
+	if err := service.DownloadSingleEpisode(item.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := reload(item.ID); got.DownloadStatus != db.Downloaded || read(got.LocalImage) == "" {
+		t.Errorf("status %d, image %q", got.DownloadStatus, got.LocalImage)
+	}
+}
+
+func TestOPML_ExportAndParse(t *testing.T) {
+	newLibrary(t)
+	addPodcast(t, `Q&A "Show"`, "https://example.com/feed?a=1&b=2")
+	out, err := service.ExportOmpl(false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	doc, err := service.ParseOpml(string(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := doc.Body.Outline; len(o) != 1 || o[0].XmlUrl != "https://example.com/feed?a=1&b=2" || o[0].Title != `Q&A "Show"` {
+		t.Errorf("exported %+v", o)
+	}
+
+	nested, err := service.ParseOpml(`<opml version="1.0"><body><outline text="group"><outline xmlUrl="u1"/></outline></body></opml>`)
+	if err != nil || nested.Body.Outline[0].Outline[0].XmlUrl != "u1" {
+		t.Errorf("nested outlines: %v %+v", err, nested)
+	}
+}

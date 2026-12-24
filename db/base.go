@@ -1,8 +1,8 @@
 package db
 
 import (
-	"time"
 	"gorm.io/gorm"
+	"time"
 	"uuid"
 )
 
