@@ -205,6 +205,7 @@ func SettingsPage(w http.ResponseWriter, r *http.Request) {
 		"setting":   setting,
 		"title":     "Update your preferences",
 		"diskStats": diskStats,
+		"version": Version,
 	})
 }
 
