@@ -1,10 +1,10 @@
 //go:build !race
 
-// Left out of -race runs because controllers/websockets.go has a real data race: its
+// Left out of -race runs because websockets.go has a real data race: its
 // connection maps are read and written by different goroutines without a lock. bin/test
 // and CI run this file in a second pass without -race. Remove the build tag once fixed.
 
-package main
+package web_test
 
 import (
 	"strings"

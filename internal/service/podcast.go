@@ -16,8 +16,8 @@ import (
 	"github.com/TheHippo/podcastindex"
 	"github.com/antchfx/xmlquery"
 	strip "github.com/grokify/html-strip-tags-go"
-	"github.com/kmagameguy/podgrab/db"
-	"github.com/kmagameguy/podgrab/model"
+	"github.com/kmagameguy/podgrab/internal/db"
+	"github.com/kmagameguy/podgrab/internal/model"
 	"gorm.io/gorm"
 )
 

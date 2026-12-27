@@ -1,4 +1,4 @@
-package controllers
+package web
 
 import (
 	"bytes"
@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kmagameguy/podgrab/db"
-	"github.com/kmagameguy/podgrab/service"
+	"github.com/kmagameguy/podgrab/internal/db"
+	"github.com/kmagameguy/podgrab/internal/service"
 )
 
 type SearchGPodderData struct {

@@ -1,4 +1,4 @@
-package controllers
+package web
 
 import (
 	"context"
@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/kmagameguy/podgrab/db"
-	"github.com/kmagameguy/podgrab/model"
+	"github.com/kmagameguy/podgrab/internal/db"
+	"github.com/kmagameguy/podgrab/internal/model"
 )
 
 var Templates *template.Template

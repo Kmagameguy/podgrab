@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/url"
 
-	"github.com/kmagameguy/podgrab/model"
+	"github.com/kmagameguy/podgrab/internal/model"
 )
 
 const BASE = "https://gpodder.net"

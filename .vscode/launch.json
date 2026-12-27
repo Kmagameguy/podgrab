@@ -4,7 +4,7 @@
     // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
     "version": "0.2.0",
     "configurations": [{
-        "program": "${workspaceRoot}/main.go",
+        "program": "${workspaceRoot}",
         "type": "go",
         "mode": "auto"
     }

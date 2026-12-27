@@ -17,7 +17,7 @@ import (
 	"time"
 
 	stringy "github.com/gobeam/stringy"
-	"github.com/kmagameguy/podgrab/db"
+	"github.com/kmagameguy/podgrab/internal/db"
 	"github.com/kmagameguy/podgrab/internal/sanitize"
 )
 

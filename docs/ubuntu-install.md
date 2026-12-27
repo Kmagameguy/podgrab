@@ -34,7 +34,7 @@ mkdir -p ./dist
 cp -r client ./dist
 cp -r webassets ./dist
 cp .env ./dist
-go build -o ./dist/podgrab ./main.go
+go build -o ./dist/podgrab .
 ```
 
 ## Create final destination and copy executable
@@ -108,7 +108,7 @@ mkdir -p ./dist
 cp -r client ./dist
 cp -r webassets ./dist
 cp .env ./dist
-go build -o ./dist/podgrab ./main.go
+go build -o ./dist/podgrab .
 ```
 
 ## Create final destination and copy executable
