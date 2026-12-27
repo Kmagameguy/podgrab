@@ -361,6 +361,14 @@ func Unlock(name string) {
 	DB.Save(&jobLock)
 }
 
+func UnlockAllJobs() {
+	var jobLocks []JobLock
+	DB.Find(&jobLocks)
+	for _, job := range jobLocks {
+		Unlock(job.Name)
+	}
+}
+
 func UnlockMissedJobs() {
 	var jobLocks []JobLock
 
@@ -369,7 +377,7 @@ func UnlockMissedJobs() {
 		return
 	}
 	for _, job := range jobLocks {
-		if (job.Date == time.Time{}) {
+		if job.Date.IsZero() {
 			continue
 		}
 		var duration time.Duration

@@ -370,41 +370,54 @@ func TestDownloadQueue_LockStopsOverlappingRuns(t *testing.T) {
 	}
 }
 
-// Current behavior, not desired: a failed download still counts as done. The next
-// check either re-queues it or gives up if "don't re-download" is enabled.
-func TestDownloadQueue_NetworkFailureIsRecordedAsDownloaded(t *testing.T) {
-	for _, c := range []struct {
-		dontRedownload bool
-		afterCheck     db.DownloadStatus
-	}{{false, db.NotDownloaded}, {true, db.Deleted}} {
-		t.Run(fmt.Sprintf("dontRedownload=%v", c.dontRedownload), func(t *testing.T) {
-			newLibrary(t)
-			configure(t, func(s *db.Setting) { s.DontDownloadDeletedFromDisk = c.dontRedownload })
+func TestDownloadQueue_FailuresStayQueued(t *testing.T) {
+	notFound := httptest.NewServer(http.NotFoundHandler())
+	defer notFound.Close()
+	cutOff := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		w.Write(make([]byte, 100))
+	}))
+	defer cutOff.Close()
+
+	for name, url := range map[string]string{
+		"unreachable": "http://127.0.0.1:1",
+		"not found":   notFound.URL,
+		"cut off":     cutOff.URL,
+	} {
+		t.Run(name, func(t *testing.T) {
+			data, _ := newLibrary(t)
 			p := addPodcast(t, "Show", "u")
-			item := addEpisode(t, db.PodcastItem{PodcastID: p.ID, Title: "e", FileURL: "http://127.0.0.1:1/a.mp3", DownloadStatus: db.NotDownloaded})
+			item := addEpisode(t, db.PodcastItem{PodcastID: p.ID, Title: "e", FileURL: url + "/a.mp3", DownloadStatus: db.NotDownloaded})
+
+			// Twice: a leftover file would make the second attempt "succeed".
 			downloadQueue(t)
-			if got := reload(item.ID); got.DownloadStatus != db.Downloaded || got.DownloadPath != "" {
+			downloadQueue(t)
+
+			if got := reload(item.ID); got.DownloadStatus != db.NotDownloaded || got.DownloadPath != "" {
 				t.Errorf("status %d path %q", got.DownloadStatus, got.DownloadPath)
 			}
-
-			service.CheckMissingFiles()
-			if got := reload(item.ID).DownloadStatus; got != c.afterCheck {
-				t.Errorf("after the missing-file check: status %d, want %d", got, c.afterCheck)
+			if left, _ := filepath.Glob(filepath.Join(data, "*", "*")); len(left) != 0 {
+				t.Errorf("files left behind: %v", left)
 			}
 		})
 	}
 }
 
-// Current behavior, not desired: HTTP status is ignored.
-func TestDownloadQueue_ErrorPageIsSavedAsTheEpisode(t *testing.T) {
-	newLibrary(t)
-	srv := httptest.NewServer(http.NotFoundHandler())
-	defer srv.Close()
-	p := addPodcast(t, "Show", "u")
-	item := addEpisode(t, db.PodcastItem{PodcastID: p.ID, Title: "e", FileURL: srv.URL + "/a.mp3", DownloadStatus: db.NotDownloaded})
-	downloadQueue(t)
-	if got := reload(item.ID); got.DownloadStatus != db.Downloaded || read(got.DownloadPath) != "404 page not found\n" {
-		t.Errorf("status %d, file %q", got.DownloadStatus, read(got.DownloadPath))
+func TestRemovePartialDownloads(t *testing.T) {
+	data, _ := newLibrary(t)
+	partial := filepath.Join(data, "Show", ".partial-123")
+	episode := filepath.Join(data, "Show", "e.mp3")
+	os.MkdirAll(filepath.Dir(partial), 0o755)
+	os.WriteFile(partial, nil, 0o644)
+	os.WriteFile(episode, nil, 0o644)
+
+	service.RemovePartialDownloads()
+
+	if _, err := os.Stat(partial); !os.IsNotExist(err) {
+		t.Error("partial file was kept")
+	}
+	if _, err := os.Stat(episode); err != nil {
+		t.Error("episode was removed")
 	}
 }
 

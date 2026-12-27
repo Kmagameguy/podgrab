@@ -91,7 +91,7 @@ func TestDownload_EpisodesWithTheSameTitleShareAFile(t *testing.T) {
 	}
 
 	kept := read(a.DownloadPath)
-	if feeds.MediaHits() != 2 || (kept != fakefeed.Audio("/media/first.mp3") && kept != fakefeed.Audio("/media/second.mp3")) {
+	if feeds.MediaHits() != 1 || (kept != fakefeed.Audio("/media/first.mp3") && kept != fakefeed.Audio("/media/second.mp3")) {
 		t.Errorf("%d requests, file holds %q", feeds.MediaHits(), kept)
 	}
 

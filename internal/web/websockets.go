@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sync"
 
 	"github.com/gorilla/websocket"
 )
@@ -18,6 +19,9 @@ var wsupgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
 }
+
+// playersMu guards activePlayers and allConnections.
+var playersMu sync.Mutex
 
 var activePlayers = make(map[*websocket.Conn]string)
 var allConnections = make(map[*websocket.Conn]string)
@@ -42,19 +46,23 @@ func Wshandler(w http.ResponseWriter, r *http.Request) {
 		var mess Message
 		err := conn.ReadJSON(&mess)
 		if err != nil {
+			playersMu.Lock()
 			isPlayer := activePlayers[conn] != ""
+			delete(activePlayers, conn)
+			delete(allConnections, conn)
+			playersMu.Unlock()
 			if isPlayer {
-				delete(activePlayers, conn)
 				broadcast <- Message{
 					MessageType: "PlayerRemoved",
 					Identifier:  mess.Identifier,
 				}
 			}
-			delete(allConnections, conn)
 			break
 		}
 		mess.Connection = conn
+		playersMu.Lock()
 		allConnections[conn] = mess.Identifier
+		playersMu.Unlock()
 		broadcast <- mess
 	}
 }
@@ -64,6 +72,7 @@ func HandleWebsocketMessages() {
 		// Grab the next message from the broadcast channel
 		msg := <-broadcast
 
+		playersMu.Lock()
 		switch msg.MessageType {
 		case "RegisterPlayer":
 			activePlayers[msg.Connection] = msg.Identifier
@@ -132,5 +141,6 @@ func HandleWebsocketMessages() {
 				})
 			}
 		}
+		playersMu.Unlock()
 	}
 }

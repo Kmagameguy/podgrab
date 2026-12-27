@@ -6,7 +6,7 @@ import (
 	"os"
 	"path"
 
-	"gorm.io/driver/sqlite"
+	"github.com/libtnb/sqlite"
 
 	"gorm.io/gorm"
 )

@@ -109,7 +109,7 @@ type Tag struct {
 }
 
 func (lock *JobLock) IsLocked() bool {
-	return lock != nil && lock.Date != time.Time{}
+	return lock != nil && !lock.Date.IsZero()
 }
 
 type PodcastItemStatsModel struct {

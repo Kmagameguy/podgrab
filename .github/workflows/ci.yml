@@ -1,6 +1,7 @@
 name: ci
 
 on:
+  workflow_call:
   push:
     branches:
       - main
@@ -32,9 +33,11 @@ jobs:
       - name: Run tests
         run: |
           go test -race ./...
-          go test -run Websocket ./internal/web
+          CGO_ENABLED=0 go test ./...
 
       - name: Build
+        env:
+          CGO_ENABLED: 0
         run: go build ./...
 
       - name: Vet

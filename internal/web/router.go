@@ -12,6 +12,8 @@ import (
 	"github.com/kmagameguy/podgrab/internal/service"
 )
 
+var Version = "dev"
+
 func NewRouter() http.Handler {
 	funcMap := template.FuncMap{
 		"intRange": func(start, end int) []int {
@@ -32,10 +34,10 @@ func NewRouter() http.Handler {
 			return "/" + raw
 		},
 		"isDateNull": func(raw time.Time) bool {
-			return raw == (time.Time{})
+			return raw.IsZero()
 		},
 		"formatDate": func(raw time.Time) string {
-			if raw == (time.Time{}) {
+			if raw.IsZero() {
 				return ""
 			}
 
@@ -188,8 +190,16 @@ func NewRouter() http.Handler {
 	handle("GET /player", PlayerPage)
 	handle("GET /rss", GetRss)
 
-	mux.Handle("GET /ws", NoHEAD(http.HandlerFunc(Wshandler)))
+	mux.Handle("GET /ws", NoHEAD(auth(http.HandlerFunc(Wshandler))))
 	mux.Handle("/", NoHEAD(NotFound(mux)))
 
-	return Log(Recover(LoadSettings(mux)))
+	app := Log(Recover(LoadSettings(mux)))
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
+			fmt.Fprintln(w, Version)
+			return
+		}
+		app.ServeHTTP(w, r)
+	})
 }
