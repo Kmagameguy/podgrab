@@ -12,6 +12,8 @@ import (
 	"github.com/kmagameguy/podgrab/internal/service"
 )
 
+var Version = "dev"
+
 func NewRouter() http.Handler {
 	funcMap := template.FuncMap{
 		"intRange": func(start, end int) []int {
