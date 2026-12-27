@@ -2,7 +2,7 @@
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../" || exit 1
 
-echo "== Removing Exiting Image =="
+echo "== Removing Existing Image =="
 docker rm -f podgrab 2>/dev/null || true
 
 echo "== Building Docker Image =="
