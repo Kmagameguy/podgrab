@@ -369,7 +369,7 @@ func UnlockMissedJobs() {
 		return
 	}
 	for _, job := range jobLocks {
-		if (job.Date == time.Time{}) {
+		if job.Date.IsZero() {
 			continue
 		}
 		var duration time.Duration

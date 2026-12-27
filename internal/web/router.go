@@ -32,10 +32,10 @@ func NewRouter() http.Handler {
 			return "/" + raw
 		},
 		"isDateNull": func(raw time.Time) bool {
-			return raw == (time.Time{})
+			return raw.IsZero()
 		},
 		"formatDate": func(raw time.Time) string {
-			if raw == (time.Time{}) {
+			if raw.IsZero() {
 				return ""
 			}
 
