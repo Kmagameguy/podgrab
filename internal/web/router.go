@@ -190,8 +190,16 @@ func NewRouter() http.Handler {
 	handle("GET /player", PlayerPage)
 	handle("GET /rss", GetRss)
 
-	mux.Handle("GET /ws", NoHEAD(http.HandlerFunc(Wshandler)))
+	mux.Handle("GET /ws", NoHEAD(auth(http.HandlerFunc(Wshandler))))
 	mux.Handle("/", NoHEAD(NotFound(mux)))
 
-	return Log(Recover(LoadSettings(mux)))
+	app := Log(Recover(LoadSettings(mux)))
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
+			fmt.Fprintln(w, Version)
+			return
+		}
+		app.ServeHTTP(w, r)
+	})
 }

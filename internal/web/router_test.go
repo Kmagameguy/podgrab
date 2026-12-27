@@ -757,6 +757,13 @@ func TestPassword(t *testing.T) {
 		t.Errorf("unknown path without a password: %d", res.StatusCode)
 	}
 
-	// Current behavior, not desired: the websocket does not ask for the password.
-	a.dial()
+	ws := "ws" + strings.TrimPrefix(a.url, "http") + "/ws"
+	if _, res, err := websocket.DefaultDialer.Dial(ws, nil); err == nil || res == nil || res.StatusCode != 401 {
+		t.Errorf("websocket without a password: %v", err)
+	}
+	c, _, err := websocket.DefaultDialer.Dial(ws, http.Header{"Authorization": {right}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
 }
