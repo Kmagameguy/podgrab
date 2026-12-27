@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	stringy "github.com/gobeam/stringy"
@@ -21,21 +23,63 @@ import (
 	"github.com/kmagameguy/podgrab/internal/sanitize"
 )
 
-func Download(link string, episodeTitle string, podcastName string, prefix string) (string, error) {
-	if link == "" {
-		return "", errors.New("Download path empty")
+const partialPrefix = ".partial-"
+
+func fetch(link, finalPath string) (_ string, err error) {
+	if _, statErr := os.Stat(finalPath); !os.IsNotExist(statErr) {
+		changeOwnership(finalPath)
+		return finalPath, nil
 	}
-	client := httpClient()
+	defer func() {
+		if err != nil {
+			Logger.Error("Download failed: "+link, "error", err)
+		}
+	}()
 
 	req, err := getRequest(link)
 	if err != nil {
-		Logger.Error("Error creating request: "+link, "error", err)
+		return "", err
+	}
+	resp, err := httpClient().Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("unexpected status %s", resp.Status)
 	}
 
-	resp, err := client.Do(req)
+	tmp, err := os.CreateTemp(filepath.Dir(finalPath), partialPrefix+"*")
 	if err != nil {
-		Logger.Error("Error getting response: "+link, "error", err)
 		return "", err
+	}
+	defer os.Remove(tmp.Name()) // does nothing once renamed
+
+	_, err = io.Copy(tmp, resp.Body)
+	_ = tmp.Chmod(0o644)
+	if err = errors.Join(err, tmp.Close()); err != nil {
+		return "", err
+	}
+	if err = os.Rename(tmp.Name(), finalPath); err != nil {
+		return "", err
+	}
+	changeOwnership(finalPath)
+
+	return finalPath, nil
+}
+
+func RemovePartialDownloads() {
+	filepath.WalkDir(os.Getenv("DATA"), func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasPrefix(d.Name(), partialPrefix) {
+			os.Remove(p)
+		}
+		return nil
+	})
+}
+
+func Download(link string, episodeTitle string, podcastName string, prefix string) (string, error) {
+	if link == "" {
+		return "", errors.New("Download path empty")
 	}
 
 	fileName := getFileName(link, episodeTitle, ".mp3")
@@ -43,28 +87,8 @@ func Download(link string, episodeTitle string, podcastName string, prefix strin
 		fileName = fmt.Sprintf("%s-%s", prefix, fileName)
 	}
 	folder := createDataFolderIfNotExists(podcastName)
-	finalPath := path.Join(folder, fileName)
 
-	if _, err := os.Stat(finalPath); !os.IsNotExist(err) {
-		changeOwnership(finalPath)
-		return finalPath, nil
-	}
-
-	file, err := os.Create(finalPath)
-	if err != nil {
-		Logger.Error("Error creating file"+link, "error", err)
-		return "", err
-	}
-	defer resp.Body.Close()
-	_, erra := io.Copy(file, resp.Body)
-	defer file.Close()
-	if erra != nil {
-		Logger.Error("Error saving file"+link, "error", err)
-		return "", erra
-	}
-	changeOwnership(finalPath)
-	return finalPath, nil
-
+	return fetch(link, path.Join(folder, fileName))
 }
 
 func GetPodcastLocalImagePath(link string, podcastName string) string {
@@ -105,86 +129,23 @@ func DownloadPodcastCoverImage(link string, podcastName string) (string, error) 
 	if link == "" {
 		return "", errors.New("Download path empty")
 	}
-	client := httpClient()
-	req, err := getRequest(link)
-	if err != nil {
-		Logger.Error("Error creating request: "+link, "error", err)
-		return "", err
-	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		Logger.Error("Error getting response: "+link, "error", err)
-		return "", err
-	}
 
 	fileName := getFileName(link, "folder", ".jpg")
 	folder := createDataFolderIfNotExists(podcastName)
 
-	finalPath := path.Join(folder, fileName)
-	if _, err := os.Stat(finalPath); !os.IsNotExist(err) {
-		changeOwnership(finalPath)
-		return finalPath, nil
-	}
-
-	file, err := os.Create(finalPath)
-	if err != nil {
-		Logger.Error("Error creating file"+link, "error", err)
-		return "", err
-	}
-	defer resp.Body.Close()
-	_, erra := io.Copy(file, resp.Body)
-	defer file.Close()
-	if erra != nil {
-		Logger.Error("Error saving file"+link, "error", err)
-		return "", erra
-	}
-	changeOwnership(finalPath)
-	return finalPath, nil
+	return fetch(link, path.Join(folder, fileName))
 }
 
 func DownloadImage(link string, episodeId string, podcastName string) (string, error) {
 	if link == "" {
 		return "", errors.New("Download path empty")
 	}
-	client := httpClient()
-	req, err := getRequest(link)
-	if err != nil {
-		Logger.Error("Error creating request: "+link, "error", err)
-		return "", err
-	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		Logger.Error("Error getting response: "+link, "error", err)
-		return "", err
-	}
 
 	fileName := getFileName(link, episodeId, ".jpg")
 	folder := createDataFolderIfNotExists(podcastName)
 	imageFolder := createFolder("images", folder)
-	finalPath := path.Join(imageFolder, fileName)
 
-	if _, err := os.Stat(finalPath); !os.IsNotExist(err) {
-		changeOwnership(finalPath)
-		return finalPath, nil
-	}
-
-	file, err := os.Create(finalPath)
-	if err != nil {
-		Logger.Error("Error creating file"+link, "error", err)
-		return "", err
-	}
-	defer resp.Body.Close()
-	_, erra := io.Copy(file, resp.Body)
-	defer file.Close()
-	if erra != nil {
-		Logger.Error("Error saving file"+link, "error", err)
-		return "", erra
-	}
-	changeOwnership(finalPath)
-	return finalPath, nil
-
+	return fetch(link, path.Join(imageFolder, fileName))
 }
 func changeOwnership(path string) {
 	uid, err1 := strconv.Atoi(os.Getenv("PUID"))

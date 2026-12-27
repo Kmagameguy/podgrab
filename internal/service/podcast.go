@@ -509,6 +509,7 @@ func DownloadMissingEpisodes() error {
 		return nil
 	}
 	db.Lock(JOB_NAME, 120)
+	defer db.Unlock(JOB_NAME)
 	setting := db.GetOrCreateSetting()
 
 	data, err := db.GetAllPodcastItemsToBeDownloaded()
@@ -522,7 +523,10 @@ func DownloadMissingEpisodes() error {
 		wg.Add(1)
 		go func(item db.PodcastItem, setting db.Setting) {
 			defer wg.Done()
-			url, _ := Download(item.FileURL, item.Title, item.Podcast.Title, GetPodcastPrefix(&item, &setting))
+			url, err := Download(item.FileURL, item.Title, item.Podcast.Title, GetPodcastPrefix(&item, &setting))
+			if err != nil {
+				return // still queued, so the next run retries it
+			}
 			SetPodcastItemAsDownloaded(item.ID, url)
 		}(item, *setting)
 
@@ -531,7 +535,6 @@ func DownloadMissingEpisodes() error {
 		}
 	}
 	wg.Wait()
-	db.Unlock(JOB_NAME)
 	return nil
 }
 func CheckMissingFiles() error {
