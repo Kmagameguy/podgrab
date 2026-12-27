@@ -1,44 +1,44 @@
 ARG GO_VERSION=1.27
 ARG ALPINE_VERSION=3.25
 
-FROM golang:${GO_VERSION}-alpine${ALPINE_VERSION} AS builder
+# Compile on the build machine's own architecture and cross-compile, not under QEMU.
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine${ALPINE_VERSION} AS builder
 
-RUN apk add --no-cache build-base git
+ARG TARGETOS TARGETARCH VERSION=dev
 
-ENV CGO_ENABLED=1
+WORKDIR /src
 
-RUN mkdir -p /api
-WORKDIR /api
-
-COPY go.mod .
-COPY go.sum .
+COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN go build -trimpath -ldflags="-s -w" -o ./app .
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
+    -ldflags="-s -w -X github.com/kmagameguy/podgrab/internal/web.Version=$VERSION" \
+    -o /out/app .
 
 FROM alpine:${ALPINE_VERSION}
 
 LABEL org.opencontainers.image.source="https://github.com/kmagameguy/podgrab"
 
+RUN apk add --no-cache ca-certificates tzdata && \
+    mkdir -p /config /assets && \
+    chown 998:100 /config /assets
+
 ENV CONFIG=/config
 ENV DATA=/assets
-ENV UID=998
-ENV PID=100
-
-VOLUME ["/config", "/assets"]
-
-RUN apk add --no-cache ca-certificates
-
-RUN mkdir -p /config /assets /api && \
-    chmod 777 /config /assets
 
 WORKDIR /api
 
-COPY --from=builder /api/app .
+COPY --from=builder /out/app .
 COPY client ./client
 COPY webassets ./webassets
 
+USER 998:100
+
+VOLUME ["/config", "/assets"]
+
 EXPOSE 8080
+
+HEALTHCHECK --start-period=30s CMD wget -qO /dev/null "http://127.0.0.1:${PORT:-8080}/healthz" || exit 1
 
 ENTRYPOINT ["./app"]
