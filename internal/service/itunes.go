@@ -8,7 +8,7 @@ import (
 	"os"
 
 	"github.com/TheHippo/podcastindex"
-	"github.com/kmagameguy/podgrab/model"
+	"github.com/kmagameguy/podgrab/internal/model"
 )
 
 type SearchService interface {

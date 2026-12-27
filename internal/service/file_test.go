@@ -13,9 +13,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/kmagameguy/podgrab/db"
+	"github.com/kmagameguy/podgrab/internal/db"
 	"github.com/kmagameguy/podgrab/internal/fakefeed"
-	"github.com/kmagameguy/podgrab/service"
+	"github.com/kmagameguy/podgrab/internal/service"
 )
 
 func TestDownload_Filenames(t *testing.T) {

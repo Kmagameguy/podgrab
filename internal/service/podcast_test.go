@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kmagameguy/podgrab/db"
+	"github.com/kmagameguy/podgrab/internal/db"
 	"github.com/kmagameguy/podgrab/internal/fakefeed"
-	"github.com/kmagameguy/podgrab/model"
-	"github.com/kmagameguy/podgrab/service"
+	"github.com/kmagameguy/podgrab/internal/model"
+	"github.com/kmagameguy/podgrab/internal/service"
 )
 
 // Helpers shared by the tests in this package.

@@ -1,4 +1,4 @@
-package main
+package web_test
 
 // These tests record what the app does today. Tests that involve known bugs
 // are commented with things like: "Current behavior, not desired" just so they're
@@ -21,14 +21,19 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/kmagameguy/podgrab/controllers"
-	"github.com/kmagameguy/podgrab/db"
+	"github.com/kmagameguy/podgrab/internal/db"
 	"github.com/kmagameguy/podgrab/internal/fakefeed"
-	"github.com/kmagameguy/podgrab/service"
+	"github.com/kmagameguy/podgrab/internal/service"
+	"github.com/kmagameguy/podgrab/internal/web"
 )
 
 func TestMain(m *testing.M) {
-	go controllers.HandleWebsocketMessages()
+	// Templates and webassets are loaded relative to the repository root.
+	if err := os.Chdir("../.."); err != nil {
+		panic(err)
+	}
+
+	go web.HandleWebsocketMessages()
 	os.Exit(m.Run())
 }
 
@@ -58,7 +63,7 @@ func newApp(t *testing.T, password ...string) *app {
 			s.Close()
 		}
 	})
-	srv := httptest.NewServer(newRouter())
+	srv := httptest.NewServer(web.NewRouter())
 	t.Cleanup(srv.Close)
 	a.url = srv.URL
 

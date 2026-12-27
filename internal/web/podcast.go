@@ -1,4 +1,4 @@
-package controllers
+package web
 
 import (
 	"cmp"
@@ -10,10 +10,10 @@ import (
 	"path"
 	"strings"
 
-	"github.com/kmagameguy/podgrab/model"
-	"github.com/kmagameguy/podgrab/service"
+	"github.com/kmagameguy/podgrab/internal/model"
+	"github.com/kmagameguy/podgrab/internal/service"
 
-	"github.com/kmagameguy/podgrab/db"
+	"github.com/kmagameguy/podgrab/internal/db"
 )
 
 const (

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kmagameguy/podgrab/model"
+	"github.com/kmagameguy/podgrab/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
