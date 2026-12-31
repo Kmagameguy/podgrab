@@ -1,0 +1,92 @@
+// Behaviour shared by every page. Templates opt in with data-* attributes, and
+// everything is delegated from document so swapped-in content just works.
+import htmx from '../vendor/htmx.esm.min.js';
+
+export const $ = (selector, root = document) => root.querySelector(selector);
+
+export function toast(message, type = 'info') {
+  let box = $('#toasts');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'toasts';
+    box.setAttribute('role', 'status');
+    document.body.append(box);
+  }
+  const item = document.createElement('div');
+  item.className = `toast ${type}`;
+  item.textContent = message;
+  box.append(item);
+  setTimeout(() => item.remove(), 5000);
+}
+
+export async function api(method, url, body) {
+  const init = { method };
+  if (body instanceof FormData || body instanceof URLSearchParams) {
+    init.body = body;
+  } else if (body) {
+    init.headers = { 'Content-Type': 'application/json' };
+    init.body = JSON.stringify(body);
+  }
+  const response = await fetch(url, init);
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(data?.message || `Request failed (${response.status}).`);
+  return data;
+}
+
+/*
+ * <button data-post="/url"> or data-delete="/url", with optional:
+ *   data-confirm="Question?"  data-done="Toast"  data-remove="closest selector"
+ *   data-toggle-paused        data-refresh-row
+ * Creates a bubbling "action:done" event.
+ */
+async function runAction(button) {
+  const { post, delete: del, confirm: question, done, remove } = button.dataset;
+  if (question && !window.confirm(question)) return;
+  button.disabled = true;
+  try {
+    await api(post ? 'POST' : 'DELETE', post || del);
+  } catch (error) {
+    toast(error.message, 'error');
+    return;
+  } finally {
+    button.disabled = false;
+  }
+  if (done) toast(done, 'success');
+  button.closest('details.menu')?.removeAttribute('open');
+  button.dispatchEvent(new CustomEvent('action:done', { bubbles: true }));
+  if (remove) button.closest(remove)?.remove();
+  if ('togglePaused' in button.dataset) button.closest('.podcast').classList.toggle('paused');
+  if ('refreshRow' in button.dataset) {
+    const row = button.closest('[data-episode]');
+    await htmx.ajax('GET', `/ui/episodes/${row.dataset.episode}`, { target: row, swap: 'outerHTML' });
+  }
+}
+
+document.addEventListener('click', (event) => {
+  const target = event.target.closest('[data-post], [data-delete], [data-play], [data-play-page], [data-menu], [data-more], [data-dialog], [data-close]');
+  if (!target) return;
+  const data = target.dataset;
+
+  if (data.post || data.delete) runAction(target);
+  else if (data.play) window.open(`/player?${data.play}`, 'podgrab_player');
+  else if ('playPage' in data) {
+    const ids = [...document.querySelectorAll('#results [data-episode]')].map((row) => ['itemIds', row.dataset.episode]);
+    window.open(`/player?${new URLSearchParams(ids)}`, 'podgrab_player');
+  } else if ('menu' in data) document.documentElement.classList.toggle('menu-open');
+  else if ('more' in data) {
+    const clamped = target.previousElementSibling.classList.toggle('clamp');
+    target.textContent = clamped ? 'show more' : 'show less';
+  } else if (data.dialog) document.getElementById(data.dialog).showModal();
+  else if ('close' in data) target.closest('dialog').close();
+});
+
+const placeholder = '/webassets/blank.png';
+function usePlaceholder(img) {
+  if (img.getAttribute('src') && img.getAttribute('src') !== placeholder) img.src = placeholder;
+}
+document.addEventListener('error', (event) => {
+  if (event.target instanceof HTMLImageElement) usePlaceholder(event.target);
+}, true);
+for (const img of document.images) {
+  if (img.complete && !img.naturalWidth) usePlaceholder(img);
+}

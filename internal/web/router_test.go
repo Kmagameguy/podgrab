@@ -12,9 +12,11 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -23,8 +25,10 @@ import (
 
 	"github.com/kmagameguy/podgrab/internal/db"
 	"github.com/kmagameguy/podgrab/internal/fakefeed"
+	"github.com/kmagameguy/podgrab/internal/model"
 	"github.com/kmagameguy/podgrab/internal/service"
 	"github.com/kmagameguy/podgrab/internal/web"
+	"golang.org/x/net/html"
 )
 
 func TestMain(m *testing.M) {
@@ -228,20 +232,20 @@ func TestEpisodeActions(t *testing.T) {
 	get := func() db.PodcastItem { return a.episode("Show", "s-guid-7") }
 	base := "/podcastitems/" + get().ID
 
-	a.ok("GET", base+"/markPlayed", "")
-	a.ok("GET", base+"/bookmark", "")
+	a.ok("POST", base+"/markPlayed", "")
+	a.ok("POST", base+"/bookmark", "")
 	if e := get(); !e.IsPlayed || e.BookmarkDate.IsZero() {
 		t.Errorf("played and bookmark not saved: %+v", e)
 	}
 
-	a.ok("GET", base+"/markUnplayed", "")
-	a.ok("GET", base+"/unbookmark", "")
+	a.ok("POST", base+"/markUnplayed", "")
+	a.ok("POST", base+"/unbookmark", "")
 	if e := get(); e.IsPlayed || !e.BookmarkDate.IsZero() {
 		t.Errorf("unplayed and unbookmark not saved: %+v", e)
 	}
 
 	file := get().DownloadPath
-	a.ok("GET", base+"/delete", "")
+	a.ok("DELETE", base+"/file", "")
 	fakefeed.Eventually(t, "delete", func() bool { return get().DownloadStatus == db.Deleted })
 	if _, err := os.Stat(file); !os.IsNotExist(err) {
 		t.Error("file still on disk after delete")
@@ -250,10 +254,10 @@ func TestEpisodeActions(t *testing.T) {
 		t.Errorf("status %d, Location %q", res.StatusCode, res.Header.Get("Location"))
 	}
 
-	a.ok("GET", base+"/download", "")
+	a.ok("POST", base+"/download", "")
 	fakefeed.Eventually(t, "download again", func() bool { return get().DownloadStatus == db.Downloaded })
 
-	a.ok("GET", "/podcasts/"+a.podcast("Show").ID+"/download", "")
+	a.ok("POST", "/podcasts/"+a.podcast("Show").ID+"/download", "")
 	a.waitFor("Show", 7)
 }
 
@@ -287,7 +291,7 @@ func TestPatchEpisode_AddsADuplicatePodcast(t *testing.T) {
 func TestEpisodeList_FiltersSortingAndPaging(t *testing.T) {
 	a := newApp(t)
 	a.subscribe("s", "Show", 7, 5)
-	a.ok("GET", "/podcastitems/"+a.episode("Show", "s-guid-4").ID+"/markPlayed", "")
+	a.ok("POST", "/podcastitems/"+a.episode("Show", "s-guid-4").ID+"/markPlayed", "")
 	id := a.podcast("Show").ID
 
 	for query, want := range map[string]string{
@@ -322,14 +326,14 @@ func TestPauseAndUnpause(t *testing.T) {
 	a.subscribe("s", "Show", 1, 1)
 	id := a.podcast("Show").ID
 
-	a.ok("GET", "/podcasts/"+id+"/pause", "")
+	a.ok("POST", "/podcasts/"+id+"/pause", "")
 	a.feeds.Publish("s", fakefeed.Ep("s", 2, 2, "While paused"))
 	service.RefreshEpisodes()
 	if e := a.episode("Show", "s-guid-2"); !a.podcast("Show").IsPaused || e.DownloadStatus != db.Deleted {
 		t.Errorf("paused podcast: episode status %d", e.DownloadStatus)
 	}
 
-	a.ok("GET", "/podcasts/"+id+"/unpause", "")
+	a.ok("POST", "/podcasts/"+id+"/unpause", "")
 	a.feeds.Publish("s", fakefeed.Ep("s", 3, 3, "After unpausing"))
 	service.RefreshEpisodes()
 	a.waitFor("Show", 2)
@@ -596,12 +600,224 @@ func TestRoutes_Redirects(t *testing.T) {
 	}
 }
 
-// Several GET links mutate data. HEAD requests from link checkers must not trigger them.
+// Several GET links mutate data. HEAD requests from e.g. link checkers must not run the mutations.
+func TestRoutes_GETCannotChangeData(t *testing.T) {
+	a := newApp(t)
+	a.subscribe("s", "Show", 1, 1)
+	e, id := a.episode("Show", "s-guid-1"), a.podcast("Show").ID
+	episode, podcast := "/podcastitems/"+e.ID+"/", "/podcasts/"+id+"/"
+	for _, p := range []string{
+		episode + "delete", episode + "download", episode + "markPlayed", episode + "markUnplayed",
+		episode + "bookmark", episode + "unbookmark", podcast + "download", podcast + "pause", podcast + "unpause",
+	} {
+		if res, _ := a.send("GET", p, ""); res.StatusCode != 404 {
+			t.Errorf("GET %s: status %d, want 404", p, res.StatusCode)
+		}
+	}
+	if got := a.episode("Show", "s-guid-1"); got.IsPlayed || !got.BookmarkDate.IsZero() || a.podcast("Show").IsPaused {
+		t.Error("a GET request changed data")
+	}
+}
+
+func TestPages_ScriptsComeOnlyFromTheApp(t *testing.T) {
+	a := newApp(t)
+	hostile := `<img src=x onerror=alert(1)>`
+	a.feeds.Show("s", "Show "+hostile, fakefeed.Ep("s", 1, 1, "Title </script><script>alert(2)</script>"))
+	a.ok("POST", "/podcasts", `{"url":"`+a.feeds.FeedURL("s")+`"}`)
+	a.waitFor("Show "+hostile, 1)
+	id := a.podcast("Show " + hostile).ID
+
+	for _, p := range []string{"/", "/add", "/episodes", "/player", "/allTags", "/settings", "/backups", "/podcasts/" + id + "/view"} {
+		res, body := a.send("GET", p, "")
+		if csp := res.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self';") {
+			t.Errorf("%s: policy %q", p, csp)
+		}
+		page, err := html.Parse(strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for n := range page.Descendants() {
+			if n.Type != html.ElementNode {
+				continue
+			}
+			attrs := map[string]string{}
+			for _, attr := range n.Attr {
+				attrs[attr.Key] = attr.Val
+				if strings.HasPrefix(attr.Key, "on") {
+					t.Errorf("%s: <%s> has an inline handler %s", p, n.Data, attr.Key)
+				}
+			}
+			if n.Data == "script" && attrs["src"] == "" && attrs["type"] != "application/json" {
+				t.Errorf("%s: inline script", p)
+			}
+			if n.Data == "img" && attrs["src"] == "x" {
+				t.Errorf("%s: markup from the feed became an element", p)
+			}
+		}
+	}
+}
+
+func TestStaticFiles_UIIsRevalidated(t *testing.T) {
+	a := newApp(t)
+	page := a.ok("GET", "/", "")
+	for _, file := range []string{"/webassets/css/base.css", "/webassets/css/app.css", "/webassets/js/app.js"} {
+		if !strings.Contains(page, `"`+file+`"`) {
+			t.Errorf("page does not load %s", file)
+		}
+	}
+	for _, file := range []string{"/webassets/js/app.js", "/webassets/js/ui.js", "/webassets/vendor/htmx.esm.min.js", "/webassets/vendor/icons.svg"} {
+		res, _ := a.send("GET", file, "")
+		if res.StatusCode != 200 || res.Header.Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s: status %d, Cache-Control %q", file, res.StatusCode, res.Header.Get("Cache-Control"))
+		}
+		again, _ := a.send("GET", file, "", "If-Modified-Since", res.Header.Get("Last-Modified"))
+		if again.StatusCode != 304 {
+			t.Errorf("%s: revalidation status %d, want 304", file, again.StatusCode)
+		}
+	}
+}
+
+// An icon missing from the sprite renders as nothing, which the browser tests would not notice.
+func TestIcons_AllExistInSprite(t *testing.T) {
+	sprite, err := os.ReadFile("webassets/vendor/icons.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages, err := filepath.Glob("client/*.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reference := regexp.MustCompile(`template "icon" "([a-z0-9-]+)"`)
+	found := 0
+	for _, page := range pages {
+		body, err := os.ReadFile(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, match := range reference.FindAllStringSubmatch(string(body), -1) {
+			found++
+			if !strings.Contains(string(sprite), `<symbol id="`+match[1]+`"`) {
+				t.Errorf("%s uses icon %q, which is not in the sprite", page, match[1])
+			}
+		}
+	}
+	if found == 0 {
+		t.Fatal("no icon references found")
+	}
+}
+
+func TestHomePage_WelcomesAnEmptyLibrary(t *testing.T) {
+	a := newApp(t)
+	if body := a.ok("GET", "/", ""); !strings.Contains(body, "Welcome") {
+		t.Error("no welcome message with no podcasts")
+	}
+}
+
+// Saving the settings form unchanged must alter nothing: a misnamed field would reset its setting.
+func TestSettingsForm_RoundTrips(t *testing.T) {
+	a := newApp(t)
+	a.ok("POST", "/settings", `{"downloadOnAdd":true,"initialDownloadCount":3,"autoDownload":true,"darkMode":true,
+		"appendDateToFileName":true,"appendEpisodeNumberToFileName":true,"downloadEpisodeImages":true,"generateNFOFile":true,
+		"dontDownloadDeletedFromDisk":true,"baseUrl":"http://pod.example","maxDownloadConcurrency":4,"userAgent":"agent/1"}`,
+		"Content-Type", "application/json")
+
+	// What a browser would submit.
+	form := func() url.Values {
+		page, err := html.Parse(strings.NewReader(a.ok("GET", "/settings", "")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		values := url.Values{}
+		for n := range page.Descendants() {
+			attrs := map[string]string{}
+			for _, attr := range n.Attr {
+				attrs[attr.Key] = attr.Val
+			}
+			if _, checked := attrs["checked"]; n.Data == "input" && attrs["name"] != "" && (attrs["type"] != "checkbox" || checked) {
+				values.Set(attrs["name"], attrs["value"])
+			}
+		}
+
+		return values
+	}
+
+	before := form()
+	if len(before) != 12 {
+		t.Fatalf("form has %d fields, want 12: %v", len(before), before)
+	}
+	a.ok("POST", "/settings", before.Encode(), "Content-Type", "application/x-www-form-urlencoded")
+	if after := form(); !reflect.DeepEqual(before, after) {
+		t.Errorf("settings changed:\nbefore %v\nafter  %v", before, after)
+	}
+}
+
+func TestBackupsPage_ListsBackups(t *testing.T) {
+	a := newApp(t)
+	name, err := service.CreateBackup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := a.ok("GET", "/backups", "")
+	if !strings.Contains(body, filepath.Base(name)) || !strings.HasSuffix(strings.TrimSpace(body), "</html>") {
+		t.Errorf("backup %q not listed in a complete page", name)
+	}
+}
+
+func TestSearchResultsPage(t *testing.T) {
+	a := newApp(t)
+	feed := a.show("s", "Show", 1)
+	a.subscribe("s", "Show", 1, 1)
+	real := web.SearchProviders["itunes"]
+	t.Cleanup(func() { web.SearchProviders["itunes"] = real })
+	web.SearchProviders["itunes"] = stubSearch{
+		{Title: "Saved one", URL: feed},
+		{Title: "<b>New one</b>", URL: "http://example.test/feed.xml"},
+	}
+
+	body := a.ok("GET", "/add?q=x&searchSource=itunes", "")
+	for _, want := range []string{"Saved one", "Already Added", "&lt;b&gt;New one", `data-add="http://example.test/feed.xml"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("results page is missing %q", want)
+		}
+	}
+}
+
+type stubSearch []model.CommonSearchResultModel
+
+func (s stubSearch) Query(string) []*model.CommonSearchResultModel {
+	results := make([]*model.CommonSearchResultModel, len(s))
+	for i := range s {
+		copied := s[i]
+		results[i] = &copied
+	}
+
+	return results
+}
+
+func TestUIFragments(t *testing.T) {
+	a := newApp(t)
+	a.subscribe("s", "Show", 1, 1)
+	e, id := a.episode("Show", "s-guid-1"), a.podcast("Show").ID
+	a.ok("POST", "/tags", `{"label":"Unused"}`)
+
+	if row := a.ok("GET", "/ui/episodes/"+e.ID, ""); !strings.Contains(row, `data-episode="`+e.ID+`"`) || strings.Contains(row, "<html") {
+		t.Errorf("episode row: %s", row)
+	}
+	if editor := a.ok("GET", "/ui/podcasts/"+id+"/tags", ""); !strings.Contains(editor, "Unused") {
+		t.Errorf("tag editor: %s", editor)
+	}
+	for _, p := range []string{"/ui/episodes/missing", "/ui/podcasts/missing/tags"} {
+		if res, _ := a.send("GET", p, ""); res.StatusCode != 404 {
+			t.Errorf("%s: status %d, want 404", p, res.StatusCode)
+		}
+	}
+}
+
 func TestRoutes_HEADNeverRunsAHandler(t *testing.T) {
 	a := newApp(t)
 	a.subscribe("s", "Show", 1, 1)
 	e, id := a.episode("Show", "s-guid-1"), a.podcast("Show").ID
-	for _, p := range []string{"/podcastitems/" + e.ID + "/delete", "/podcasts/" + id + "/pause", "/podcasts", "/", "/ws"} {
+	for _, p := range []string{"/podcastitems/" + e.ID + "/file", "/podcasts/" + id + "/rss", "/podcasts", "/", "/ws"} {
 		if res, _ := a.send("HEAD", p, ""); res.StatusCode != 404 {
 			t.Errorf("HEAD %s: status %d, want 404", p, res.StatusCode)
 		}
@@ -662,7 +878,7 @@ func TestRoutes_BadAndMissingInput(t *testing.T) {
 		{"GET", "/podcasts/missing/rss", "", 400, `Invalid request`},
 		{"GET", "/podcasts/missing/view", "", 400, `{}`},
 		{"GET", "/podcasts/" + id + "/view?page=abc", "", 400, "null"},
-		{"GET", "/podcasts/missing/pause", "", 400, `{}`},
+		{"POST", "/podcasts/missing/pause", "", 400, `{}`},
 		{"GET", "/podcasts/missing/image", "", 200, ""},
 		{"GET", "/podcastitems/missing/file", "", 200, ""},
 		{"GET", "/tags/missing", "", 200, ""},

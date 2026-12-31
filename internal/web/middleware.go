@@ -29,6 +29,24 @@ func NoHEAD(next http.Handler) http.Handler {
 	})
 }
 
+// Set a Content-Security-Policy so markup, inline scripts, and on*= attributes won't execute.
+// Mostly protection from podcast feeds.
+func ContentSecurityPolicy(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", "script-src 'self'; object-src 'none'; base-uri 'none'")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// Revalidate makes the browser check that a cached file is still current before using
+// it, so an upgrade cannot leave it mixing old and new files. Unchanged files get a 304.
+func Revalidate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		next.ServeHTTP(w, r)
+	})
+}
+
 func BasicAuth(user, password string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		if password == "" {

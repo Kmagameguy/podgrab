@@ -114,6 +114,8 @@ go build -o ./dist/podgrab .
 ## Create final destination and copy executable
 ``` bash
 sudo mkdir -p /usr/local/bin/podgrab
+# Remove the old templates and assets first: leftover files would override the new ones.
+sudo rm -rf /usr/local/bin/podgrab/client /usr/local/bin/podgrab/webassets
 mv -v dist/* /usr/local/bin/podgrab
 ```
 

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"slices"
 	"time"
 
 	"github.com/kmagameguy/podgrab/internal/db"
@@ -16,15 +17,7 @@ var Version = "dev"
 
 func NewRouter() http.Handler {
 	funcMap := template.FuncMap{
-		"intRange": func(start, end int) []int {
-			n := end - start + 1
-			result := make([]int, n)
-			for i := 0; i < n; i++ {
-				result[i] = start + i
-			}
-
-			return result
-		},
+		"contains": slices.Contains[[]string],
 		"removeStartingSlash": func(raw string) string {
 			fmt.Println(raw)
 			if string(raw[0]) == "/" {
@@ -135,7 +128,8 @@ func NewRouter() http.Handler {
 	dataPath := os.Getenv("DATA")
 	backupPath := path.Join(os.Getenv("CONFIG"), "backups")
 
-	static("/webassets", "./webassets")
+	// The UI's scripts import each other by plain URL so validate they are unchanged before caching.
+	mux.Handle("GET "+Subtree("/webassets"), auth(Revalidate(Files("/webassets", "./webassets"))))
 	static("/assets", dataPath)
 	static(path.Join("/", backupPath), backupPath)
 
@@ -149,24 +143,28 @@ func NewRouter() http.Handler {
 	handle("GET /podcasts/{id}/image", GetPodcastImageById)
 	handle("DELETE /podcasts/{id}", DeletePodcastById)
 	handle("GET /podcasts/{id}/items", GetPodcastItemsByPodcastId)
-	handle("GET /podcasts/{id}/download", DownloadAllEpisodesByPodcastId)
+	handle("POST /podcasts/{id}/download", DownloadAllEpisodesByPodcastId)
 	handle("DELETE /podcasts/{id}/items", DeletePodcastEpisodesById)
 	handle("DELETE /podcasts/{id}/podcast", DeleteOnlyPodcastById)
-	handle("GET /podcasts/{id}/pause", PausePodcastById)
-	handle("GET /podcasts/{id}/unpause", UnpausePodcastById)
+	handle("POST /podcasts/{id}/pause", PausePodcastById)
+	handle("POST /podcasts/{id}/unpause", UnpausePodcastById)
 	handle("GET /podcasts/{id}/rss", GetRssForPodcastById)
 
 	handle("GET /podcastitems", GetAllPodcastItems)
 	handle("GET /podcastitems/{id}", GetPodcastItemById)
 	handle("GET /podcastitems/{id}/image", GetPodcastItemImageById)
 	handle("GET /podcastitems/{id}/file", GetPodcastItemFileById)
-	handle("GET /podcastitems/{id}/markUnplayed", MarkPodcastItemAsUnplayed)
-	handle("GET /podcastitems/{id}/markPlayed", MarkPodcastItemAsPlayed)
-	handle("GET /podcastitems/{id}/bookmark", BookmarkPodcastItem)
-	handle("GET /podcastitems/{id}/unbookmark", UnbookmarkPodcastItem)
+	handle("POST /podcastitems/{id}/markUnplayed", MarkPodcastItemAsUnplayed)
+	handle("POST /podcastitems/{id}/markPlayed", MarkPodcastItemAsPlayed)
+	handle("POST /podcastitems/{id}/bookmark", BookmarkPodcastItem)
+	handle("POST /podcastitems/{id}/unbookmark", UnbookmarkPodcastItem)
 	handle("PATCH /podcastitems/{id}", PatchPodcastItemById)
-	handle("GET /podcastitems/{id}/download", DownloadPodcastItem)
-	handle("GET /podcastitems/{id}/delete", DeletePodcastItem)
+	handle("POST /podcastitems/{id}/download", DownloadPodcastItem)
+	handle("DELETE /podcastitems/{id}/file", DeletePodcastItem)
+
+	// HTML fragments for the web UI.
+	handle("GET /ui/episodes/{id}", EpisodeRow)
+	handle("GET /ui/podcasts/{id}/tags", TagEditor)
 
 	handle("GET /tags", GetAllTags)
 	handle("GET /tags/{id}", GetTagById)
@@ -193,7 +191,7 @@ func NewRouter() http.Handler {
 	mux.Handle("GET /ws", NoHEAD(auth(http.HandlerFunc(Wshandler))))
 	mux.Handle("/", NoHEAD(NotFound(mux)))
 
-	app := Log(Recover(LoadSettings(mux)))
+	app := Log(Recover(ContentSecurityPolicy(LoadSettings(mux))))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/healthz" {

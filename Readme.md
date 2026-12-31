@@ -118,6 +118,25 @@ Although personally I feel that using the docker container is the best way of us
 
 [Build from source / Ubuntu Guide](docs/ubuntu-install.md)
 
+### Developing the UI
+
+The pages are Go templates in `client/` and supported by htmx in `webassets/vendor/`. Page-based scripts and styles are in `webassets/js/` and `webassets/css/`.
+
+Node is only needed to upgrade htmx and/or run the browser tests:
+
+```sh
+cd web
+npm ci --ignore-scripts
+npm run vendor     # after upgrading htmx: copies the new file into the webassets/vendor directory
+
+npx playwright install chromium
+npm run test:e2e
+```
+
+Icons are sourced from [Lucide](https://lucide.dev).
+
+The content security policy prevents inline `<script>` and `onclick`-style attributes. Put behavior into script files (`webassets/js/`) and use them in conjunction with `data-*` attributes.
+
 ### Environment Variables
 
 | Name            | Description                                                             | Default |

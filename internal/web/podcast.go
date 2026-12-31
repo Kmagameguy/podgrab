@@ -250,8 +250,12 @@ func DownloadPodcastItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func DeletePodcastItem(w http.ResponseWriter, r *http.Request) {
-	go service.DeleteEpisodeFile(r.PathValue("id"))
+	// Synchronous, so the page shows the new state when it refreshes the row.
+	if err := service.DeleteEpisodeFile(r.PathValue("id")); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"message": err.Error()})
 
+		return
+	}
 	ok(w)
 }
 

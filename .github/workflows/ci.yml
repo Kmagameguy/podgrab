@@ -49,3 +49,38 @@ jobs:
       - name: Run govulncheck
         run: |
           "$(go env GOPATH)/bin/govulncheck" ./...
+
+  ui:
+    name: UI vendored files and browser tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Check vendored files and audit
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          npm run vendor
+          git diff --exit-code -- ../webassets/vendor
+          npm audit
+
+      - name: Browser smoke tests
+        working-directory: web
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
