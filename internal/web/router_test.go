@@ -16,7 +16,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -743,7 +742,7 @@ func TestSettingsForm_RoundTrips(t *testing.T) {
 		"maxDownloadConcurrency":4,
 		"userAgent":"agent/1"
 		}`,
-		"Content-Type", "application/json"
+		"Content-Type", "application/json",
 	)
 
 	form := func() url.Values {
