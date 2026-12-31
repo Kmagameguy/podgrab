@@ -63,7 +63,7 @@ func writeXML(w http.ResponseWriter, v any) {
 	}
 }
 
-func render(w http.ResponseWriter, name string, data map[string]any) {
+func render(w http.ResponseWriter, name string, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := Templates.ExecuteTemplate(w, name, data); err != nil {
 		log.Println("rendering", name+":", err)

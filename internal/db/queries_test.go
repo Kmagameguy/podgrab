@@ -2,6 +2,7 @@ package db
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -213,5 +214,39 @@ func TestGetEpisodeNumberUnknownEpisode(t *testing.T) {
 
 	if err == nil {
 		t.Fatal("expected error for nonexistent episode")
+	}
+}
+
+func TestGetAllPodcastItemsByIds(t *testing.T) {
+	setupTestDB(t)
+
+	items := []PodcastItem{{Title: "one"}, {Title: "two"}, {Title: "three"}}
+	if err := DB.Create(&items).Error; err != nil {
+		t.Fatal(err)
+	}
+	one, two, three := items[0].ID, items[1].ID, items[2].ID
+
+	for name, test := range map[string]struct {
+		ids  []string
+		want string
+	}{
+		"order given":         {[]string{three, one, two}, "three one two"},
+		"first repeat wins":   {[]string{two, one, two}, "two one"},
+		"quote":               {[]string{"x'", two}, "two"},
+		"rewrites the clause": {[]string{"x' THEN 0 WHEN '" + two + "' THEN -1 WHEN 'y", one, two}, "one two"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			found, err := GetAllPodcastItemsByIds(test.ids)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var titles []string
+			for _, item := range *found {
+				titles = append(titles, item.Title)
+			}
+			if got := strings.Join(titles, " "); got != test.want {
+				t.Errorf("got %q, want %q", got, test.want)
+			}
+		})
 	}
 }

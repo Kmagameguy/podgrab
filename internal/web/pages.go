@@ -7,10 +7,13 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/kmagameguy/podgrab/internal/db"
+	"github.com/kmagameguy/podgrab/internal/model"
 	"github.com/kmagameguy/podgrab/internal/service"
 )
 
@@ -59,67 +62,78 @@ func pickSearcher(source string) service.SearchService {
 }
 
 func AddPage(w http.ResponseWriter, r *http.Request) {
-	setting := currentSetting(r)
-	render(w, "addPodcast.html", map[string]any{"title": "Add Podcast", "setting": setting, "searchOptions": availableSearchOptions()})
+	q, source := r.URL.Query().Get("q"), r.URL.Query().Get("searchSource")
+	data := map[string]any{
+		"title":         "Add Podcast",
+		"setting":       currentSetting(r),
+		"searchOptions": availableSearchOptions(),
+		"q":             q,
+		"searchSource":  source,
+	}
+	if q != "" {
+		data["results"] = searchPodcasts(q, source)
+	}
+	render(w, "addPodcast.html", data)
 }
 
 func HomePage(w http.ResponseWriter, r *http.Request) {
 	podcasts := service.GetAllPodcasts("")
-	setting := currentSetting(r)
-	render(w, "index.html", map[string]any{"title": "Podgrab", "podcasts": podcasts, "setting": setting})
+	tags, _ := db.GetAllTags("")
+	render(w, "index.html", map[string]any{"title": "Podgrab", "podcasts": podcasts, "tags": tags, "setting": currentSetting(r)})
 }
 
 func PodcastPage(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
 	var podcast db.Podcast
-	if err := db.GetPodcastById(r.PathValue("id"), &podcast); err != nil {
+	if err := db.DB.First(&podcast, "id = ?", id).Error; err != nil {
 		writeJSON(w, http.StatusBadRequest, err)
 
 		return
 	}
-	pagination, err := parsePagination(r.URL.Query())
-	if err != nil {
+	if _, err := parsePagination(r.URL.Query()); err != nil {
 		writeJSON(w, http.StatusBadRequest, nil)
 
 		return
 	}
 
-	var page, count int
-	if page = pagination.Page; page == 0 {
-		page = 1
+	filter, _ := parseEpisodesFilter(r.URL.Query())
+	if filter.Count <= 0 {
+		filter.Count = 10
 	}
-	if count = pagination.Count; count == 0 {
-		count = 10
-	}
-	setting := currentSetting(r)
-	totalCount := len(podcast.PodcastItems)
-	totalPages := int(math.Ceil(float64(totalCount) / float64(count)))
-	nextPage, previousPage := 0, 0
-	if page < totalPages {
-		nextPage = page + 1
-	}
-	if page > 1 {
-		previousPage = page - 1
-	}
+	filter.PodcastIds = []string{id}
+	renderEpisodes(w, r, filter, "/podcasts/"+id+"/view", map[string]any{"title": podcast.Title, "podcastId": id})
+}
 
-	from := (page - 1) * count
-	to := page * count
-	if to > totalCount {
-		to = totalCount
-	}
+func EpisodeRow(w http.ResponseWriter, r *http.Request) {
+	var item db.PodcastItem
+	if err := db.GetPodcastItemById(r.PathValue("id"), &item); err != nil {
+		http.NotFound(w, r)
 
-	render(w, "episodes.html", map[string]any{
-		"title":          podcast.Title,
-		"podcastItems":   podcast.PodcastItems[from:to],
-		"setting":        setting,
-		"page":           page,
-		"count":          count,
-		"totalCount":     totalCount,
-		"totalPages":     totalPages,
-		"nextPage":       nextPage,
-		"previousPage":   previousPage,
-		"downloadedOnly": false,
-		"podcastId":      r.PathValue("id"),
-	})
+		return
+	}
+	render(w, "episode", item)
+}
+
+func TagEditor(w http.ResponseWriter, r *http.Request) {
+	var podcast db.Podcast
+	if err := db.DB.Preload("Tags").First(&podcast, "id = ?", r.PathValue("id")).Error; err != nil {
+		http.NotFound(w, r)
+
+		return
+	}
+	all, err := db.GetAllTags("")
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"message": err.Error()})
+
+		return
+	}
+	var available []db.Tag
+	for _, tag := range *all {
+		if !slices.ContainsFunc(podcast.Tags, func(t *db.Tag) bool { return t.ID == tag.ID }) {
+			available = append(available, tag)
+		}
+	}
+	render(w, "tagEditor", map[string]any{"podcast": podcast, "available": available})
 }
 
 func getItemsToPlay(itemIds []string, podcastId string, tagIds []string) []db.PodcastItem {
@@ -205,7 +219,7 @@ func SettingsPage(w http.ResponseWriter, r *http.Request) {
 		"setting":   setting,
 		"title":     "Update your preferences",
 		"diskStats": diskStats,
-		"version": Version,
+		"version":   Version,
 	})
 }
 
@@ -254,23 +268,57 @@ func getSortOptions() interface{} {
 
 func AllEpisodesPage(w http.ResponseWriter, r *http.Request) {
 	filter, _ := parseEpisodesFilter(r.URL.Query()) // a bad number falls back to defaults
+	renderEpisodes(w, r, filter, "/episodes", map[string]any{"title": "All Episodes"})
+}
+
+type pageLink struct {
+	Number  int
+	URL     string
+	Current bool
+}
+
+func renderEpisodes(w http.ResponseWriter, r *http.Request, filter model.EpisodesFilter, action string, data map[string]any) {
 	filter.VerifyPaginationValues()
-	setting := currentSetting(r)
-	podcasts := service.GetAllPodcasts("")
-	tags, _ := db.GetAllTags("")
-	toReturn := map[string]any{
-		"title":        "All Episodes",
-		"podcastItems": []db.PodcastItem{},
-		"setting":      setting,
-		"page":         filter.Page,
-		"count":        filter.Count,
-		"filter":       filter,
-		"podcasts":     podcasts,
-		"tags":         tags,
-		"sortOptions":  getSortOptions(),
+	items, total, err := db.GetPaginatedPodcastItemsNew(filter)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"message": err.Error()})
+
+		return
+	}
+	filter.SetCounts(total)
+
+	pageURL := func(page int) string {
+		query := r.URL.Query()
+		query.Set("page", strconv.Itoa(page))
+
+		return action + "?" + query.Encode()
+	}
+	var pages []pageLink
+	for n := 1; n <= filter.TotalPages; n++ {
+		pages = append(pages, pageLink{Number: n, URL: pageURL(n), Current: n == filter.Page})
+	}
+	if filter.Page > 1 {
+		data["firstURL"], data["previousURL"] = pageURL(1), pageURL(filter.Page-1)
+	}
+	if filter.Page < filter.TotalPages {
+		data["nextURL"], data["lastURL"] = pageURL(filter.Page+1), pageURL(filter.TotalPages)
 	}
 
-	render(w, "episodes_new.html", toReturn)
+	if _, onePodcast := data["podcastId"]; !onePodcast {
+		data["heading"] = fmt.Sprintf("Episodes (%d)", total)
+		data["podcasts"] = service.GetAllPodcasts("")
+		data["tags"], _ = db.GetAllTags("")
+	}
+	data["setting"] = currentSetting(r)
+	data["action"] = action
+	data["filter"] = filter
+	data["pages"] = pages
+	data["podcastItems"] = items
+	data["sortOptions"] = getSortOptions()
+	data["countOptions"] = []int{10, 20, 50, 100}
+	data["isPlayed"] = r.URL.Query().Get("isPlayed")
+	data["isDownloaded"] = r.URL.Query().Get("isDownloaded")
+	render(w, "episodes.html", data)
 }
 
 func AllTagsPage(w http.ResponseWriter, r *http.Request) {
@@ -319,23 +367,21 @@ func Search(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	searchQuery := SearchGPodderData{Q: query.Get("q"), SearchSource: query.Get("searchSource")}
 	if searchQuery.Q != "" && searchQuery.SearchSource != "" {
-		searcher := pickSearcher(searchQuery.SearchSource)
-		data := searcher.Query(searchQuery.Q)
-		allPodcasts := service.GetAllPodcasts("")
-		urls := make(map[string]string, len(*allPodcasts))
+		writeJSON(w, http.StatusOK, searchPodcasts(searchQuery.Q, searchQuery.SearchSource))
+	}
+}
 
-		for _, pod := range *allPodcasts {
-			urls[pod.URL] = pod.ID
-		}
-
-		for _, pod := range data {
-			_, ok := urls[pod.URL]
-			pod.AlreadySaved = ok
-		}
-
-		writeJSON(w, http.StatusOK, data)
+func searchPodcasts(q, source string) []*model.CommonSearchResultModel {
+	results := pickSearcher(source).Query(q)
+	saved := map[string]bool{}
+	for _, pod := range *service.GetAllPodcasts("") {
+		saved[pod.URL] = true
+	}
+	for _, result := range results {
+		result.AlreadySaved = saved[result.URL]
 	}
 
+	return results
 }
 
 func GetOmpl(w http.ResponseWriter, r *http.Request) {
@@ -354,7 +400,7 @@ func GetOmpl(w http.ResponseWriter, r *http.Request) {
 
 func UploadOpml(w http.ResponseWriter, r *http.Request) {
 	file, _, err := r.FormFile("file")
-	defer file.Close() // panics (500) if no file was sent; unchanged by the net/http move
+	defer file.Close() // panics (500) if no file was sent
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"message": "Invalid request"})
 

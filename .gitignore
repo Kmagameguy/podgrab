@@ -18,3 +18,8 @@ assets/*
 keys/*
 backups/*
 nodemon.json
+
+# UI build output and test artifacts
+web/node_modules/
+web/test-results/
+web/playwright-report/

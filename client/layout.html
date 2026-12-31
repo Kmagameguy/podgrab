@@ -1,0 +1,45 @@
+{{define "head"}}
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="stylesheet" href="/webassets/css/base.css" />
+    <link rel="stylesheet" href="/webassets/css/app.css" />
+    <script type="module" src="/webassets/js/app.js"></script>
+{{end}}
+
+{{define "icon"}}<svg class="icon" aria-hidden="true"><use href="/webassets/vendor/icons.svg#{{.}}"></use></svg>{{end}}
+
+{{define "navlinks"}}
+      <li><a href="/">Home</a></li>
+      <li><a href="/episodes">Episodes</a></li>
+      <li><a href="/add">Add Podcast</a></li>
+      <li><a href="/player">Player</a></li>
+      <li><a href="/allTags">Tags</a></li>
+      <li><a href="/settings">Settings</a></li>
+{{end}}
+
+{{define "navbar"}}
+  <section class="header">
+    <button type="button" id="burger" data-menu aria-label="Menu">{{template "icon" "menu"}}</button>
+    <h1 id="pageTitle">{{or .heading .title}}</h1>
+    {{with .podcastId}}
+    <button type="button" class="button" title="Download all episode files" data-post="/podcasts/{{.}}/download"
+      data-confirm="Are you sure you want to download all episodes of this podcast?"
+      data-done="All episodes of this podcast have been enqueued to download.">{{template "icon" "download"}}</button>
+    <button type="button" class="button" title="Play all episodes" data-play="podcastId={{.}}">{{template "icon" "play"}}</button>
+    <button type="button" class="button button-enqueue" title="Add all episodes to existing player playlist" data-enqueue-podcast="{{.}}">{{template "icon" "plus"}}</button>
+    {{end}}
+  </section>
+  <nav class="navbar"><ul>{{template "navlinks"}}</ul></nav>
+  <div class="drawer">
+    <button type="button" data-menu aria-label="Close menu">{{template "icon" "x"}}</button>
+    <ul>{{template "navlinks"}}</ul>
+  </div>
+  <div id="overlay" data-menu></div>
+{{end}}
+
+{{define "summary"}}
+<p class="summary{{if gt (len .) 300}} clamp{{end}}">{{.}}</p>
+{{- if gt (len .) 300}}<button type="button" class="link" data-more>show more</button>{{end}}
+{{end}}

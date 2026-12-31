@@ -4,7 +4,7 @@
 <br />
 <p align="center">
   <h1 align="center" style="margin-bottom:0px">Podgrab</h1>
-  <p align="center">Current Version - 2026.12.26</p>
+  <p align="center">Current Version - 2026.12.31</p>
 
   <p align="center">
     A self-hosted podcast manager to download episodes as soon as they become live
@@ -118,6 +118,25 @@ Although personally I feel that using the docker container is the best way of us
 
 [Build from source / Ubuntu Guide](docs/ubuntu-install.md)
 
+### Developing the UI
+
+The pages are Go templates in `client/` and supported by htmx in `webassets/vendor/`. Page-based scripts and styles are in `webassets/js/` and `webassets/css/`.
+
+Node is only needed to upgrade htmx and/or run the browser tests:
+
+```sh
+cd web
+npm ci --ignore-scripts
+npm run vendor     # after upgrading htmx: copies the new file into the webassets/vendor directory
+
+npx playwright install chromium
+npm run test:e2e
+```
+
+Icons are sourced from [Lucide](https://lucide.dev).
+
+The content security policy prevents inline `<script>` and `onclick`-style attributes. Put behavior into script files (`webassets/js/`) and use them in conjunction with `data-*` attributes.
+
 ### Environment Variables
 
 | Name            | Description                                                             | Default |
@@ -129,8 +148,22 @@ Although personally I feel that using the docker container is the best way of us
 
 ### Setup
 
-- Enable *websocket support* if running behind a reverse proxy. This is needed for the "Add to playlist" functionality.
-- Go through the settings page once and change relevant settings before adding podcasts.
+- Behind a reverse proxy, enable *websocket support* and pass the browser's `Host` header through unchanged. Podgrab uses that for cross-origin protection. E.g. for nginx:
+
+  ```nginx
+  location / {
+      proxy_pass http://podgrab:8080;
+      proxy_set_header Host $http_host;   # $host would drop the port
+      proxy_set_header X-Forwarded-Proto $scheme;
+
+      # websocket support
+      proxy_http_version 1.1;
+      proxy_set_header Upgrade $http_upgrade;
+      proxy_set_header Connection "upgrade";
+  }
+  ```
+
+  Apache needs `ProxyPreserveHost On`.
 
 ## License
 
