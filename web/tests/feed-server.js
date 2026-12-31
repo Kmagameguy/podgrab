@@ -39,6 +39,7 @@ const routes = {
   '/daily.xml': ['application/xml', feed('daily', 'The Daily Fixture', 7, true)],
   '/second.xml': ['application/xml', feed('second', 'A Second Show', 3, false)],
   '/art.png': ['image/png', artwork],
+  '/elsewhere': ['text/html', '<!doctype html><title>Some other site</title><body></body>'],
 };
 
 http

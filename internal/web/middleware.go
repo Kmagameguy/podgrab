@@ -47,6 +47,18 @@ func Revalidate(next http.Handler) http.Handler {
 	})
 }
 
+func CrossOriginProtection(next http.Handler) http.Handler {
+	protection := http.NewCrossOriginProtection()
+	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// The web UI shows this message to the user.
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"message": "Blocked as a cross-origin request. Behind a reverse proxy? Have it pass the original Host header.",
+		})
+	}))
+
+	return protection.Handler(next)
+}
+
 func BasicAuth(user, password string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		if password == "" {

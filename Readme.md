@@ -148,9 +148,23 @@ The content security policy prevents inline `<script>` and `onclick`-style attri
 
 ### Setup
 
-- Enable *websocket support* if running behind a reverse proxy. This is needed for the "Add to playlist" functionality.
-- Go through the settings page once and change relevant settings before adding podcasts.
+- Behind a reverse proxy, enable *websocket support* and pass the browser's `Host` header through unchanged. Podgrab uses that for cross-origin protection. E.g. for nginx:
 
+  ```nginx
+  location / {
+      proxy_pass http://podgrab:8080;
+      proxy_set_header Host $http_host;   # $host would drop the port
+      proxy_set_header X-Forwarded-Proto $scheme;
+
+      # websocket support
+      proxy_http_version 1.1;
+      proxy_set_header Upgrade $http_upgrade;
+      proxy_set_header Connection "upgrade";
+  }
+  ```
+
+  Apache needs `ProxyPreserveHost On`.
+  
 ## License
 
 Distributed under the GPL-3.0 License. See `LICENSE` for more information.

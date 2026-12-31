@@ -181,6 +181,21 @@ test('add: errors reach the user and OPML uploads', async ({ page }) => {
   await expect(page.getByRole('status')).toContainText('File uploaded successfully.');
 });
 
+test('a page on another origin cannot change anything', async ({ page }) => {
+  await page.goto('http://127.0.0.1:9100/elsewhere');
+  const response = page.waitForResponse('http://127.0.0.1:9200/settings');
+  await page.evaluate(() => {
+    const form = Object.assign(document.createElement('form'), { method: 'post', action: 'http://127.0.0.1:9200/settings' });
+    form.append(Object.assign(document.createElement('input'), { name: 'userAgent', value: 'attacker' }));
+    document.body.append(form);
+    form.submit();
+  });
+  expect((await response).status()).toBe(403);
+  await page.waitForURL('http://127.0.0.1:9200/settings'); // let the form's navigation finish
+  await page.goto('/settings');
+  await expect(page.locator('input[name="userAgent"]')).not.toHaveValue('attacker');
+});
+
 test('deleting a tag and a podcast', async ({ page }) => {
   page.on('dialog', (dialog) => dialog.accept());
   await page.goto('/allTags');

@@ -706,6 +706,46 @@ func TestIcons_AllExistInSprite(t *testing.T) {
 	}
 }
 
+// A page on another site can make the browser send requests here, with any saved password.
+func TestCrossOriginRequests(t *testing.T) {
+	a := newApp(t)
+
+	for name, test := range map[string]struct {
+		headers []string
+		allowed bool
+	}{
+		"another site":               {[]string{"Sec-Fetch-Site", "cross-site"}, false},
+		"same host, other port":      {[]string{"Sec-Fetch-Site", "same-site"}, false},
+		"another site, plain HTTP":   {[]string{"Origin", "http://evil.example"}, false},
+		"sandboxed frame":            {[]string{"Origin", "null"}, false},
+		"this app":                   {[]string{"Sec-Fetch-Site", "same-origin"}, true},
+		"this app, plain HTTP":       {[]string{"Origin", a.url}, true},
+		"script, no browser headers": {nil, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a.t = t
+			label := `{"label":"` + name + `"}`
+			res, body := a.send("POST", "/tags", label, test.headers...)
+			created := strings.Contains(a.ok("GET", "/tags", ""), name)
+			if created != test.allowed || (res.StatusCode == 403) == test.allowed {
+				t.Errorf("status %d, created %v, want allowed %v", res.StatusCode, created, test.allowed)
+			}
+			// The page shows "message" to the user.
+			if !test.allowed && !strings.Contains(body, `"message":`) {
+				t.Errorf("refusal has no message: %s", body)
+			}
+		})
+	}
+
+	a.t = t
+	if res, _ := a.send("DELETE", "/tags/anything", "", "Sec-Fetch-Site", "cross-site"); res.StatusCode != 403 {
+		t.Errorf("cross-site DELETE: status %d, want 403", res.StatusCode)
+	}
+	if res, _ := a.send("GET", "/tags", "", "Sec-Fetch-Site", "cross-site"); res.StatusCode != 200 {
+		t.Errorf("cross-site GET, such as following a link: status %d, want 200", res.StatusCode)
+	}
+}
+
 func TestHomePage_WelcomesAnEmptyLibrary(t *testing.T) {
 	a := newApp(t)
 	if body := a.ok("GET", "/", ""); !strings.Contains(body, "Welcome") {

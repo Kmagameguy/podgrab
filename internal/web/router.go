@@ -191,7 +191,7 @@ func NewRouter() http.Handler {
 	mux.Handle("GET /ws", NoHEAD(auth(http.HandlerFunc(Wshandler))))
 	mux.Handle("/", NoHEAD(NotFound(mux)))
 
-	app := Log(Recover(ContentSecurityPolicy(LoadSettings(mux))))
+	app := Log(Recover(ContentSecurityPolicy(CrossOriginProtection(LoadSettings(mux)))))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
