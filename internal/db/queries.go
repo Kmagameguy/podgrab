@@ -1,9 +1,11 @@
 package db
 
 import (
+	"cmp"
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -176,17 +178,13 @@ func GetAllPodcastItemsByPodcastIds(podcastIds []string, podcastItems *[]Podcast
 func GetAllPodcastItemsByIds(podcastItemIds []string) (*[]PodcastItem, error) {
 	var podcastItems []PodcastItem
 
-	var sb strings.Builder
-
-	sb.WriteString("\n CASE ID \n")
-
-	for i, v := range podcastItemIds {
-		sb.WriteString(fmt.Sprintf("WHEN '%v' THEN %v \n", v, i+1))
+	result := DB.Debug().Preload(clause.Associations).Where("id in ?", podcastItemIds).Find(&podcastItems)
+	position := make(map[string]int, len(podcastItemIds))
+	for i, id := range slices.Backward(podcastItemIds) {
+		position[id] = i
 	}
+	slices.SortFunc(podcastItems, func(a, b PodcastItem) int { return cmp.Compare(position[a.ID], position[b.ID]) })
 
-	sb.WriteString(fmt.Sprintln("END"))
-
-	result := DB.Debug().Preload(clause.Associations).Where("id in ?", podcastItemIds).Order(sb.String()).Find(&podcastItems)
 	return &podcastItems, result.Error
 }
 
