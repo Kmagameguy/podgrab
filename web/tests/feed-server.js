@@ -1,4 +1,4 @@
-// Two small podcasts for the smoke tests. One of them publishes hostile markup.
+// Two small podcast fixtures. One has hostile markup.
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
 
@@ -36,10 +36,10 @@ function feed(slug, title, episodes, hostile) {
 }
 
 const routes = {
-  '/daily.xml': ['application/xml', feed('daily', 'The Daily Fixture', 7, true)],
+  '/daily.xml':  ['application/xml', feed('daily', 'The Daily Fixture', 7, true)],
   '/second.xml': ['application/xml', feed('second', 'A Second Show', 3, false)],
-  '/art.png': ['image/png', artwork],
-  '/elsewhere': ['text/html', '<!doctype html><title>Some other site</title><body></body>'],
+  '/art.png':    ['image/png', artwork],
+  '/elsewhere':  ['text/html', '<!doctype html><title>Some other site</title><body></body>'],
 };
 
 http

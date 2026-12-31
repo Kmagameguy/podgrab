@@ -1,6 +1,5 @@
 import { expect, test as base } from '@playwright/test';
 
-// Every test also fails on a script error, a Content-Security-Policy violation or a missing UI file.
 const test = base.extend({
   problems: [
     async ({ context }, use) => {
@@ -27,12 +26,10 @@ const row = (page, title) => page.locator('[data-episode]').filter({ has: page.g
 
 test.beforeAll(async ({ request }) => {
   const downloaded = async () => (await episodes(request)).filter((e) => e.DownloadPath).length;
-  // Five newest of the first show and all three of the second are downloaded on add. Wait between
-  // them: a download job that is still running makes the next one skip until the scheduled run.
   for (const [name, total] of [['daily', 5], ['second', 8]]) {
     await request.post('/podcasts', { data: { url: `http://127.0.0.1:9100/${name}.xml` } });
     await expect.poll(downloaded, { timeout: 30_000 }).toBe(total);
-    await new Promise((resolve) => setTimeout(resolve, 1000)); // for the job to release its lock
+    await new Promise((resolve) => setTimeout(resolve, 1000)); // wait for the job to release its lock
   }
 });
 
@@ -43,7 +40,7 @@ test('every page loads', async ({ page }) => {
   }
 });
 
-test('feed markup is shown as text and never runs', async ({ page }) => {
+test('feed markup is shown as text and prevents script injection', async ({ page }) => {
   for (const path of ['/', '/episodes', '/player']) {
     await page.goto(path);
     await page.waitForTimeout(300);
@@ -56,7 +53,7 @@ test('feed markup is shown as text and never runs', async ({ page }) => {
 test('home: sorting, pausing and tagging', async ({ page }) => {
   await page.goto('/');
   const names = () => page.locator('.podcast:visible h3').allTextContents();
-  await page.selectOption('#sort', 'name-asc'); // the leading "The" and "A" are ignored
+  await page.selectOption('#sort', 'name-asc'); // leading "The" and "A" are ignored
   expect(await names()).toEqual(['The Daily Fixture', 'A Second Show']);
   await page.selectOption('#sort', 'name-desc');
   await page.reload();
@@ -149,7 +146,7 @@ test('player: resumes, marks played, and takes episodes from another tab', async
   await player.locator('#next').click();
   await expect(player.locator('#songName')).toHaveText('Part 4');
 
-  // Shuffle plays everything once, then stops.
+  // Shuffle plays everything once.
   const end = () => audio.evaluate((a) => a.dispatchEvent(new Event('ended')));
   await player.locator('#shuffle').click();
   await end();
@@ -169,7 +166,7 @@ test('settings are saved', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });
 
-test('add: errors reach the user and OPML uploads', async ({ page }) => {
+test('add: errors are shown to the user and OPML uploads', async ({ page }) => {
   await page.goto('/add');
   await page.getByPlaceholder('Enter Podcast RSS feed').fill('http://127.0.0.1:9100/daily.xml');
   await page.getByRole('button', { name: 'Add Podcast' }).click();
@@ -181,7 +178,7 @@ test('add: errors reach the user and OPML uploads', async ({ page }) => {
   await expect(page.getByRole('status')).toContainText('File uploaded successfully.');
 });
 
-test('a page on another origin cannot change anything', async ({ page }) => {
+test('cross-origin requests do nothing', async ({ page }) => {
   await page.goto('http://127.0.0.1:9100/elsewhere');
   const response = page.waitForResponse('http://127.0.0.1:9200/settings');
   await page.evaluate(() => {

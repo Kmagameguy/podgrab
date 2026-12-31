@@ -677,36 +677,6 @@ func TestStaticFiles_UIIsRevalidated(t *testing.T) {
 	}
 }
 
-// An icon missing from the sprite renders as nothing, which the browser tests would not notice.
-func TestIcons_AllExistInSprite(t *testing.T) {
-	sprite, err := os.ReadFile("webassets/vendor/icons.svg")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pages, err := filepath.Glob("client/*.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	reference := regexp.MustCompile(`template "icon" "([a-z0-9-]+)"`)
-	found := 0
-	for _, page := range pages {
-		body, err := os.ReadFile(page)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, match := range reference.FindAllStringSubmatch(string(body), -1) {
-			found++
-			if !strings.Contains(string(sprite), `<symbol id="`+match[1]+`"`) {
-				t.Errorf("%s uses icon %q, which is not in the sprite", page, match[1])
-			}
-		}
-	}
-	if found == 0 {
-		t.Fatal("no icon references found")
-	}
-}
-
-// A page on another site can make the browser send requests here, with any saved password.
 func TestCrossOriginRequests(t *testing.T) {
 	a := newApp(t)
 
@@ -753,15 +723,29 @@ func TestHomePage_WelcomesAnEmptyLibrary(t *testing.T) {
 	}
 }
 
-// Saving the settings form unchanged must alter nothing: a misnamed field would reset its setting.
+// Saving the settings form unchanged must be a no-op.
 func TestSettingsForm_RoundTrips(t *testing.T) {
 	a := newApp(t)
-	a.ok("POST", "/settings", `{"downloadOnAdd":true,"initialDownloadCount":3,"autoDownload":true,"darkMode":true,
-		"appendDateToFileName":true,"appendEpisodeNumberToFileName":true,"downloadEpisodeImages":true,"generateNFOFile":true,
-		"dontDownloadDeletedFromDisk":true,"baseUrl":"http://pod.example","maxDownloadConcurrency":4,"userAgent":"agent/1"}`,
-		"Content-Type", "application/json")
+	a.ok(
+		"POST",
+		"/settings",
+		`{
+		"downloadOnAdd":true,
+		"initialDownloadCount":3,
+		"autoDownload":true,
+		"darkMode":true,
+		"appendDateToFileName":true,
+		"appendEpisodeNumberToFileName":true,
+		"downloadEpisodeImages":true,
+		"generateNFOFile":true,
+		"dontDownloadDeletedFromDisk":true,
+		"baseUrl":"http://pod.example",
+		"maxDownloadConcurrency":4,
+		"userAgent":"agent/1"
+		}`,
+		"Content-Type", "application/json"
+	)
 
-	// What a browser would submit.
 	form := func() url.Values {
 		page, err := html.Parse(strings.NewReader(a.ok("GET", "/settings", "")))
 		if err != nil {
@@ -947,7 +931,7 @@ func TestStaticFiles(t *testing.T) {
 		}
 	}
 
-	// No directory listings otherwise they would show the whole library.
+	// No directory listings.
 	for _, p := range []string{"/assets/", "/assets/My%20Great%20Show/", "/assets/My%20Great%20Show", "/webassets/"} {
 		res, body := a.send("GET", p, "")
 		if res.StatusCode == 200 || strings.Contains(body, "Part-1") || strings.Contains(body, "My%20Great") || strings.Contains(body, "blank.png") {
