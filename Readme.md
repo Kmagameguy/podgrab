@@ -4,7 +4,7 @@
 <br />
 <p align="center">
   <h1 align="center" style="margin-bottom:0px">Podgrab</h1>
-  <p align="center">Current Version - 2026.12.31</p>
+  <p align="center">Current Version - 2026.12.31.1</p>
 
   <p align="center">
     A self-hosted podcast manager to download episodes as soon as they become live
