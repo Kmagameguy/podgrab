@@ -34,9 +34,18 @@ test.beforeAll(async ({ request }) => {
 });
 
 test('every page loads', async ({ page }) => {
-  for (const path of ['/', '/episodes', '/add', '/player', '/allTags', '/settings', '/backups']) {
-    await page.goto(path);
-    await expect(page.locator('#pageTitle')).toBeVisible();
+  await page.goto('/');
+  for (const [href, title] of [
+    ['/episodes', 'Episodes'],
+    ['/downloads', 'Downloads'],
+    ['/add', 'Add Podcast'],
+    ['/player', 'Playing Latest Episodes'],
+    ['/allTags', 'Tags'],
+    ['/settings', 'Update your preferences'],
+    ['/', 'Podgrab'],
+  ]) {
+    await page.click(`nav a[href="${href}"]`);
+    await expect(page.locator('#pageTitle')).toContainText(title);
   }
 });
 
@@ -265,4 +274,31 @@ test('deleting a tag and a podcast', async ({ page }) => {
   await last.getByTitle('Delete Podcast and episode files').click();
   await last.getByRole('button', { name: 'Delete Files and Podcast' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome' })).toBeVisible();
+});
+
+test('a stuck download can be dismissed from the downloads page', async ({ page, request }) => {
+  // The broken fixture's URLs are broken so its episodes stay in the download/pending queue.
+  await request.post('/podcasts', { data: { url: 'http://127.0.0.1:9100/broken.xml' } });
+  await expect
+    .poll(async () => (await episodes(request, 'q=broken-')).length, { timeout: 30_000 })
+    .toBe(3);
+
+  await page.goto('/downloads');
+  const row1 = row(page, 'Chapter 1 // The Broken Fixture');
+  await expect(row1).toContainText('size unknown');
+  await row1.locator('button[data-post$="/dismiss"]').click();
+  await expect(page.locator('.toast')).toContainText('Episode dismissed.');
+  await expect(row1).toHaveCount(0);
+  // The count re-renders right away instead of waiting for the 20s poll.
+  await expect(page.locator('#downloadQueue p').first()).toContainText('2 pending');
+  await expect(row(page, 'Chapter 2 // The Broken Fixture')).toBeVisible();
+  await row(page, 'Chapter 2 // The Broken Fixture').locator('button[data-post$="/dismiss"]').click();
+  await row(page, 'Chapter 3 // The Broken Fixture').locator('button[data-post$="/dismiss"]').click();
+  await expect(page.locator('#downloadQueue p').first()).toContainText('queue is empty');
+
+  // Dismissed episodes are still shown in the library.
+  await page.reload();
+  await expect(row1).toHaveCount(0);
+  await page.goto('/episodes?q=broken-1');
+  await expect(page.locator('#pageTitle')).toContainText('Episodes (1)');
 });

@@ -468,6 +468,11 @@ details.menu>div button {
   border-bottom: 1px solid var(--line);
 }
 
+.podcastItem:target {
+  outline: 2px solid var(--accent);
+  outline-offset: 6px;
+}
+
 .checklist summary {
   cursor: pointer;
   line-height: 38px;

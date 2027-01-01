@@ -250,3 +250,47 @@ func TestGetAllPodcastItemsByIds(t *testing.T) {
 		})
 	}
 }
+
+func TestGetPendingPodcastItems(t *testing.T) {
+	setupTestDB(t)
+
+	podcast := Podcast{Title: "Show"}
+	if err := DB.Create(&podcast).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	for _, item := range []PodcastItem{
+		{PodcastID: podcast.ID, Title: "Downloaded episode", DownloadStatus: Downloaded},
+		{PodcastID: podcast.ID, Title: "Deleted episode", DownloadStatus: Deleted},
+	} {
+		if err := DB.Create(&item).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Queued first, then one that is mid-download; the queue lists oldest first.
+	if err := DB.Create(&PodcastItem{PodcastID: podcast.ID, Title: "Queued episode", DownloadStatus: NotDownloaded}).Error; err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(10 * time.Millisecond)
+	if err := DB.Create(&PodcastItem{PodcastID: podcast.ID, Title: "In-flight episode", DownloadStatus: Downloading}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := GetPendingPodcastItems()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var titles []string
+	for _, item := range *got {
+		titles = append(titles, item.Title)
+		if item.Podcast.Title != "Show" {
+			t.Errorf("%q: podcast not preloaded", item.Title)
+		}
+	}
+
+	if joined := strings.Join(titles, ","); joined != "Queued episode,In-flight episode" {
+		t.Errorf("pending: %v, want [Queued episode In-flight episode]", titles)
+	}
+}

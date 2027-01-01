@@ -82,7 +82,8 @@ func GetPaginatedPodcastItemsNew(queryModel model.EpisodesFilter) (*[]PodcastIte
 	}
 
 	if queryModel.Q != "" {
-		query = query.Where("UPPER(title) like ?", "%"+strings.TrimSpace(strings.ToUpper(queryModel.Q))+"%")
+		like := "%" + strings.TrimSpace(strings.ToUpper(queryModel.Q)) + "%"
+		query = query.Where("UPPER(title) like ? OR UPPER(guid) like ?", like, like)
 	}
 
 	if len(queryModel.TagIds) > 0 {
@@ -202,6 +203,11 @@ func UpdatePodcastItemFileSize(podcastItemId string, size int64) error {
 	return result.Error
 }
 
+func UpdatePodcastItemFileURL(podcastItemId string, fileURL string) error {
+	result := DB.Model(PodcastItem{}).Where("id=?", podcastItemId).Update("file_url", fileURL)
+	return result.Error
+}
+
 func GetAllPodcastItemsWithoutImage() (*[]PodcastItem, error) {
 	var podcastItems []PodcastItem
 	result := DB.Preload(clause.Associations).Where("local_image is ?", nil).Where("image != ?", "").Where("download_status=?", Downloaded).Order("created_at desc").Find(&podcastItems)
@@ -215,6 +221,13 @@ func GetAllPodcastItemsToBeDownloaded() (*[]PodcastItem, error) {
 	//fmt.Println("To be downloaded : " + string(len(podcastItems)))
 	return &podcastItems, result.Error
 }
+
+func GetPendingPodcastItems() (*[]PodcastItem, error) {
+	var podcastItems []PodcastItem
+	result := DB.Preload("Podcast").Where("download_status IN ?", []DownloadStatus{NotDownloaded, Downloading}).Order("created_at").Find(&podcastItems)
+	return &podcastItems, result.Error
+}
+
 func GetAllPodcastItemsAlreadyDownloaded() (*[]PodcastItem, error) {
 	var podcastItems []PodcastItem
 	result := DB.Preload(clause.Associations).Where("download_status=?", Downloaded).Find(&podcastItems)

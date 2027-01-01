@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -236,6 +237,11 @@ func AddPodcast(url string) (db.Podcast, error) {
 
 }
 
+func isFetchableURL(raw string) bool {
+	parsed, err := url.Parse(raw)
+	return err == nil && parsed.Host != "" && (parsed.Scheme == "http" || parsed.Scheme == "https")
+}
+
 func AddPodcastItems(podcast *db.Podcast, newPodcast bool) error {
 	data, _, err := FetchURL(podcast.URL)
 	if err != nil {
@@ -250,17 +256,17 @@ func AddPodcastItems(podcast *db.Podcast, newPodcast bool) error {
 	}
 
 	existingItems, err := db.GetPodcastItemsByPodcastIdAndGUIDs(podcast.ID, allGuids)
-	keyMap := make(map[string]int)
+	byGUID := make(map[string]db.PodcastItem)
 
 	for _, item := range *existingItems {
-		keyMap[item.GUID] = 1
+		byGUID[item.GUID] = item
 	}
 	var latestDate = time.Time{}
 	var itemsAdded = make(map[string]string)
 	for i := 0; i < len(data.Channel.Item); i++ {
 		obj := data.Channel.Item[i]
 		var podcastItem db.PodcastItem
-		_, keyExists := keyMap[obj.Guid.Text]
+		existing, keyExists := byGUID[obj.Guid.Text]
 		if !keyExists {
 			duration, _ := strconv.Atoi(obj.Duration)
 			toParse := strings.TrimSpace(obj.PubDate)
@@ -335,26 +341,34 @@ func AddPodcastItems(podcast *db.Podcast, newPodcast bool) error {
 			}
 			db.CreatePodcastItem(&podcastItem)
 			itemsAdded[podcastItem.ID] = podcastItem.FileURL
+		} else if url := obj.Enclosure.URL; isFetchableURL(url) && url != existing.FileURL && existing.DownloadStatus != db.Downloaded {
+			// Hosts move episodes between tracking domains and CDNs. Refresh the
+			// address of episodes that are not downloaded yet.
+			if err := db.UpdatePodcastItemFileURL(existing.ID, url); err != nil {
+				Logger.Error("Could not update episode URL", "error", err, "episode", existing.ID)
+			} else {
+				Logger.Info("Refreshed episode URL", "episode", existing.Title, "from", existing.FileURL, "to", url)
+			}
 		}
 	}
 	if (latestDate != time.Time{}) {
 		db.UpdateLastEpisodeDateForPodcast(podcast.ID, latestDate)
 	}
-	//go updateSizeFromUrl(itemsAdded)
+	if len(itemsAdded) > 0 {
+		go updateSizeFromUrl(itemsAdded)
+	}
 	return err
 }
 
 func updateSizeFromUrl(itemUrlMap map[string]string) {
-
 	for id, url := range itemUrlMap {
 		size, err := GetFileSizeFromUrl(url)
 		if err != nil {
-			size = 1
+			continue
 		}
 
 		db.UpdatePodcastItemFileSize(id, size)
 	}
-
 }
 
 func UpdateAllFileSizes() {
@@ -580,6 +594,25 @@ func DeleteEpisodeFile(podcastItemId string) error {
 
 	return SetPodcastItemAsNotDownloaded(podcastItem.ID, db.Deleted)
 }
+
+// DismissEpisode removes an episode from the download queue without deleting
+// it from the library. It stays visible in the episode list and can be queued
+// again with the podcast's "download all" action. Only episodes that have not
+// been downloaded can be dismissed.
+func DismissEpisode(podcastItemId string) error {
+	var podcastItem db.PodcastItem
+	err := db.GetPodcastItemById(podcastItemId, &podcastItem)
+	if err != nil {
+		return err
+	}
+	if podcastItem.DownloadStatus == db.Downloaded {
+		return errors.New("episode is already downloaded")
+	}
+	podcastItem.DownloadStatus = db.Deleted
+
+	return db.UpdatePodcastItem(&podcastItem)
+}
+
 func DownloadSingleEpisode(podcastItemId string) error {
 	var podcastItem db.PodcastItem
 	err := db.GetPodcastItemById(podcastItemId, &podcastItem)

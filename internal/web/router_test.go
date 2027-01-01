@@ -299,6 +299,7 @@ func TestEpisodeList_FiltersSortingAndPaging(t *testing.T) {
 		"isDownloaded=nil":               "7,6,5,4,3,2,1",
 		"isPlayed=true":                  "4",
 		"q=part%202":                     "2",
+		"q=s-guid-3":                     "3", // search also matches GUIDs
 		"count=3&page=2":                 "4,3,2",
 		"count=abc&isPlayed=true":        "7,6,5,4,3,2,1", // a bad number breaks subsequent filters
 		"podcastIds[]=" + id + "&q=rt+7": "7",
@@ -314,6 +315,80 @@ func TestEpisodeList_FiltersSortingAndPaging(t *testing.T) {
 		if strings.Join(got, ",") != want {
 			t.Errorf("?%s returned %v, want %s", query, got, want)
 		}
+	}
+}
+
+func TestDownloadsPage(t *testing.T) {
+	a := newApp(t)
+	a.subscribe("s", "Show", 2, 2)
+	if _, body := a.send("GET", "/downloads", ""); !strings.Contains(body, "queue is empty") {
+		t.Errorf("empty queue not reported: %s", body)
+	}
+
+	podID := a.podcast("Show").ID
+	seed := func(title string, status db.DownloadStatus, size int64) string {
+		item := db.PodcastItem{PodcastID: podID, Title: title, GUID: "tag:test-" + title, FileSize: size, DownloadStatus: status}
+		if err := db.DB.Create(&item).Error; err != nil {
+			a.t.Fatal(err)
+		}
+
+		return item.ID
+	}
+	stuck := seed("Stuck episode", db.NotDownloaded, 0)
+	if _, body := a.send("GET", "/downloads", ""); !strings.Contains(body, "1 pending") || strings.Contains(body, "(0 bytes") {
+		t.Errorf("summary should not claim a zero-byte total: %s", body)
+	}
+
+	time.Sleep(10 * time.Millisecond)
+	other := seed("Other episode", db.NotDownloaded, 2048)
+	done := seed("Done episode", db.Downloaded, 4096)
+
+	_, body := a.send("GET", "/downloads", "")
+	for _, want := range []string{"2 pending (2.00 KB)", "size unknown", "// Show", stuck, other, `data-episode="` + stuck + `"`,
+		"/view?q=tag%3atest-Stuck%20episode#episode-" + stuck, `data-post="/podcastitems/` + stuck + `/dismiss"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("downloads page missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{"Done episode", done} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("downloads page lists %q", unwanted)
+		}
+	}
+	if strings.Index(body, "Stuck episode") > strings.Index(body, "Other episode") {
+		t.Error("queue is not ordered oldest-queued-first")
+	}
+}
+
+func TestDismissPodcastItem(t *testing.T) {
+	a := newApp(t)
+	a.subscribe("s", "Show", 2, 2)
+	podID := a.podcast("Show").ID
+	seed := func(title string, status db.DownloadStatus) string {
+		item := db.PodcastItem{PodcastID: podID, Title: title, GUID: "tag:test-" + title, DownloadStatus: status}
+		if err := db.DB.Create(&item).Error; err != nil {
+			a.t.Fatal(err)
+		}
+
+		return item.ID
+	}
+	stuck := seed("Stuck episode", db.NotDownloaded)
+	done := seed("Done episode", db.Downloaded)
+
+	a.ok("POST", "/podcastitems/"+stuck+"/dismiss", "")
+	if e := a.episode("Show", "tag:test-Stuck episode"); e.DownloadStatus != db.Deleted {
+		t.Errorf("status = %d, want Deleted", e.DownloadStatus)
+	}
+	if _, body := a.send("GET", "/downloads", ""); strings.Contains(body, "Stuck episode") {
+		t.Error("dismissed episode is still in the queue")
+	}
+
+	res, body := a.send("POST", "/podcastitems/"+done+"/dismiss", "")
+	if res.StatusCode != http.StatusBadRequest || !strings.Contains(body, "already downloaded") {
+		t.Errorf("downloaded episode: status %d: %s", res.StatusCode, body)
+	}
+	if res, _ := a.send("POST", "/podcastitems/does-not-exist/dismiss", ""); res.StatusCode != http.StatusBadRequest {
+		t.Errorf("missing episode: status %d", res.StatusCode)
 	}
 }
 
@@ -540,6 +615,7 @@ func TestPages_Render(t *testing.T) {
 		"/add":                      "",
 		"/episodes":                 "",
 		"/episodes?page=abc":        "",
+		"/downloads":                "",
 		"/allTags":                  "Favourites",
 		"/settings":                 "",
 		"/backups":                  "",
@@ -820,7 +896,7 @@ func TestUIFragments(t *testing.T) {
 	e, id := a.episode("Show", "s-guid-1"), a.podcast("Show").ID
 	a.ok("POST", "/tags", `{"label":"Unused"}`)
 
-	if row := a.ok("GET", "/ui/episodes/"+e.ID, ""); !strings.Contains(row, `data-episode="`+e.ID+`"`) || strings.Contains(row, "<html") {
+	if row := a.ok("GET", "/ui/episodes/"+e.ID, ""); !strings.Contains(row, `data-episode="`+e.ID+`"`) || !strings.Contains(row, `id="episode-`+e.ID+`"`) || strings.Contains(row, "<html") {
 		t.Errorf("episode row: %s", row)
 	}
 	if editor := a.ok("GET", "/ui/podcasts/"+id+"/tags", ""); !strings.Contains(editor, "Unused") {

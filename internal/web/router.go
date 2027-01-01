@@ -160,6 +160,7 @@ func NewRouter() http.Handler {
 	handle("POST /podcastitems/{id}/unbookmark", UnbookmarkPodcastItem)
 	handle("PATCH /podcastitems/{id}", PatchPodcastItemById)
 	handle("POST /podcastitems/{id}/download", DownloadPodcastItem)
+	handle("POST /podcastitems/{id}/dismiss", DismissPodcastItem)
 	handle("DELETE /podcastitems/{id}/file", DeletePodcastItem)
 
 	// HTML fragments for the web UI.
@@ -180,6 +181,7 @@ func NewRouter() http.Handler {
 	handle("GET /{$}", HomePage)
 	handle("GET /podcasts/{id}/view", PodcastPage)
 	handle("GET /episodes", AllEpisodesPage)
+	handle("GET /downloads", DownloadsPage)
 	handle("GET /allTags", AllTagsPage)
 	handle("GET /settings", SettingsPage)
 	handle("POST /settings", UpdateSetting)

@@ -276,6 +276,28 @@ func AllEpisodesPage(w http.ResponseWriter, r *http.Request) {
 	renderEpisodes(w, r, filter, "/episodes", map[string]any{"title": "All Episodes"})
 }
 
+func DownloadsPage(w http.ResponseWriter, r *http.Request) {
+	items, err := db.GetPendingPodcastItems()
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"message": err.Error()})
+
+		return
+	}
+
+	var pendingSize int64
+	for _, item := range *items {
+		pendingSize += item.FileSize
+	}
+
+	render(w, "downloads.html", map[string]any{
+		"title":       "Downloads",
+		"items":       *items,
+		"pendingSize": pendingSize,
+		"setting":     currentSetting(r),
+		"action":      "/downloads",
+	})
+}
+
 type pageLink struct {
 	Number  int
 	URL     string

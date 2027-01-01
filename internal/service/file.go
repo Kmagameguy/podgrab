@@ -82,7 +82,11 @@ func Download(link string, episodeTitle string, podcastName string, prefix strin
 		return "", errors.New("Download path empty")
 	}
 
-	fileName := getFileName(link, episodeTitle, ".mp3")
+	fileName, err := getFileName(link, episodeTitle, ".mp3")
+	if err != nil {
+		Logger.Error("Download failed: "+link, "error", err)
+		return "", err
+	}
 	if prefix != "" {
 		fileName = fmt.Sprintf("%s-%s", prefix, fileName)
 	}
@@ -92,7 +96,10 @@ func Download(link string, episodeTitle string, podcastName string, prefix strin
 }
 
 func GetPodcastLocalImagePath(link string, podcastName string) string {
-	fileName := getFileName(link, "folder", ".jpg")
+	fileName, err := getFileName(link, "folder", ".jpg")
+	if err != nil {
+		return ""
+	}
 	folder := createDataFolderIfNotExists(podcastName)
 
 	finalPath := path.Join(folder, fileName)
@@ -130,7 +137,10 @@ func DownloadPodcastCoverImage(link string, podcastName string) (string, error) 
 		return "", errors.New("Download path empty")
 	}
 
-	fileName := getFileName(link, "folder", ".jpg")
+	fileName, err := getFileName(link, "folder", ".jpg")
+	if err != nil {
+		return "", err
+	}
 	folder := createDataFolderIfNotExists(podcastName)
 
 	return fetch(link, path.Join(folder, fileName))
@@ -141,7 +151,10 @@ func DownloadImage(link string, episodeId string, podcastName string) (string, e
 		return "", errors.New("Download path empty")
 	}
 
-	fileName := getFileName(link, episodeId, ".jpg")
+	fileName, err := getFileName(link, episodeId, ".jpg")
+	if err != nil {
+		return "", err
+	}
 	folder := createDataFolderIfNotExists(podcastName)
 	imageFolder := createFolder("images", folder)
 
@@ -210,7 +223,8 @@ func deleteOldBackup() {
 }
 
 func GetFileSizeFromUrl(url string) (int64, error) {
-	resp, err := http.Head(url)
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Head(url)
 	if err != nil {
 		return 0, err
 	}
@@ -337,9 +351,11 @@ func deletePodcastFolder(folder string) error {
 	return os.RemoveAll(createDataFolderIfNotExists(folder))
 }
 
-func getFileName(link string, title string, defaultExtension string) string {
+func getFileName(link string, title string, defaultExtension string) (string, error) {
 	fileUrl, err := url.Parse(link)
-	checkError(err)
+	if err != nil {
+		return "", err
+	}
 
 	parsed := fileUrl.Path
 	ext := filepath.Ext(parsed)
@@ -348,16 +364,10 @@ func getFileName(link string, title string, defaultExtension string) string {
 		ext = defaultExtension
 	}
 	str := stringy.New(cleanFileName(title))
-	return str.KebabCase().Get() + ext
+	return str.KebabCase().Get() + ext, nil
 
 }
 
 func cleanFileName(original string) string {
 	return sanitize.Name(original)
-}
-
-func checkError(err error) {
-	if err != nil {
-		panic(err)
-	}
 }
