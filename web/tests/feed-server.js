@@ -1,4 +1,5 @@
-// Two small podcast fixtures. One has hostile markup.
+// Three small podcast fixtures: one has hostile markup, one never finishes
+// downloading because its media URLs are broken.
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
 
@@ -17,7 +18,7 @@ audio.writeUInt32LE(audio.length - 44, 40);
 
 const escape = (text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
-function feed(slug, title, episodes, hostile) {
+function feed(slug, title, episodes, hostile, broken) {
   let items = '';
   for (let n = episodes; n >= 1; n--) {
     const bad = hostile && n === episodes;
@@ -25,10 +26,11 @@ function feed(slug, title, episodes, hostile) {
     const summary = bad
       ? '<<x>img src=x onerror="window.pwned=2">' // gets through the server's tag stripper
       : `Summary for episode ${n}. ${n === 6 ? 'Lorem ipsum dolor sit amet. '.repeat(20) : ''}`;
+    const media = broken ? `/broken/${slug}-${n}.mp3` : `/media/${slug}-${n}.mp3`;
     items += `<item><title>${escape(name)}</title><guid>${slug}-${n}</guid>
       <pubDate>${new Date(Date.UTC(2026, 11, n, 10)).toUTCString()}</pubDate>
       <itunes:duration>${600 + n * 65}</itunes:duration><description><![CDATA[${summary}]]></description>
-      <enclosure url="${base}/media/${slug}-${n}.mp3" type="audio/mpeg" length="1"/></item>`;
+      <enclosure url="${base}${media}" type="audio/mpeg" length="1"/></item>`;
   }
   return `<?xml version="1.0"?><rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>
     <title>${title}</title><description>About ${title}.</description><itunes:author>Test Author</itunes:author>
@@ -36,8 +38,9 @@ function feed(slug, title, episodes, hostile) {
 }
 
 const routes = {
-  '/daily.xml':  ['application/xml', feed('daily', 'The Daily Fixture', 7, true)],
-  '/second.xml': ['application/xml', feed('second', 'A Second Show', 3, false)],
+  '/daily.xml':  ['application/xml', feed('daily', 'The Daily Fixture', 7, true, false)],
+  '/second.xml': ['application/xml', feed('second', 'A Second Show', 3, false, false)],
+  '/broken.xml': ['application/xml', feed('broken', 'The Broken Fixture', 3, false, true)],
   '/art.png':    ['image/png', artwork],
   '/elsewhere':  ['text/html', '<!doctype html><title>Some other site</title><body></body>'],
 };

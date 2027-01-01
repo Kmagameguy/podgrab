@@ -606,6 +606,58 @@ func TestDeleteEpisodeFile(t *testing.T) {
 	}
 }
 
+func TestDismissEpisode_KeepsTheEpisodeButStopsRetryingIt(t *testing.T) {
+	data, feeds := newLibrary(t)
+	p := addPodcast(t, "Show", threeEpisodes(feeds))
+	refresh(t, p, true)
+	doomed := episodes(t, p)["s-guid-2"]
+
+	if err := service.DismissEpisode(doomed.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := reload(doomed.ID); got.DownloadStatus != db.Deleted {
+		t.Fatalf("status = %d, want Deleted", got.DownloadStatus)
+	}
+
+	pending, err := db.GetPendingPodcastItems()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range *pending {
+		if item.ID == doomed.ID {
+			t.Error("dismissed episode is still pending")
+		}
+	}
+
+	downloadQueue(t)
+	if got := reload(doomed.ID); got.DownloadStatus != db.Deleted || got.DownloadPath != "" {
+		t.Errorf("dismissed episode was downloaded: %+v", got)
+	}
+	if got := reload(episodes(t, p)["s-guid-1"].ID); got.DownloadStatus != db.Downloaded {
+		t.Error("the remaining episodes should still download")
+	}
+
+	refresh(t, p, false) // a feed refresh should not trigger a requeue
+	if got := reload(doomed.ID); got.DownloadStatus != db.Deleted {
+		t.Errorf("refresh re-queued the dismissed episode: %d", got.DownloadStatus)
+	}
+
+	if err := service.SetAllEpisodesToDownload(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := reload(doomed.ID); got.DownloadStatus != db.NotDownloaded {
+		t.Errorf("download-all did not re-queue the episode: %d", got.DownloadStatus)
+	}
+
+	downloaded := addDownloaded(t, p, filepath.Join(data, "done.mp3"))
+	if err := service.DismissEpisode(downloaded.ID); err == nil {
+		t.Error("dismissing a downloaded episode should fail")
+	}
+	if err := service.DismissEpisode("does-not-exist"); err == nil {
+		t.Error("dismissing a missing episode should fail")
+	}
+}
+
 func TestDeletePodcastEpisodes_KeepsThePodcastAndItsHistory(t *testing.T) {
 	data, _ := newLibrary(t)
 	a, _, ea, eb := two(t, data)

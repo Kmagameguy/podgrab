@@ -594,6 +594,25 @@ func DeleteEpisodeFile(podcastItemId string) error {
 
 	return SetPodcastItemAsNotDownloaded(podcastItem.ID, db.Deleted)
 }
+
+// DismissEpisode removes an episode from the download queue without deleting
+// it from the library. It stays visible in the episode list and can be queued
+// again with the podcast's "download all" action. Only episodes that have not
+// been downloaded can be dismissed.
+func DismissEpisode(podcastItemId string) error {
+	var podcastItem db.PodcastItem
+	err := db.GetPodcastItemById(podcastItemId, &podcastItem)
+	if err != nil {
+		return err
+	}
+	if podcastItem.DownloadStatus == db.Downloaded {
+		return errors.New("episode is already downloaded")
+	}
+	podcastItem.DownloadStatus = db.Deleted
+
+	return db.UpdatePodcastItem(&podcastItem)
+}
+
 func DownloadSingleEpisode(podcastItemId string) error {
 	var podcastItem db.PodcastItem
 	err := db.GetPodcastItemById(podcastItemId, &podcastItem)

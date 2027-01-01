@@ -345,7 +345,7 @@ func TestDownloadsPage(t *testing.T) {
 
 	_, body := a.send("GET", "/downloads", "")
 	for _, want := range []string{"2 pending (2.00 KB)", "size unknown", "// Show", stuck, other, `data-episode="` + stuck + `"`,
-		"/view?q=tag%3atest-Stuck%20episode#episode-" + stuck} {
+		"/view?q=tag%3atest-Stuck%20episode#episode-" + stuck, `data-post="/podcastitems/` + stuck + `/dismiss"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("downloads page missing %q", want)
 		}
@@ -357,6 +357,38 @@ func TestDownloadsPage(t *testing.T) {
 	}
 	if strings.Index(body, "Stuck episode") > strings.Index(body, "Other episode") {
 		t.Error("queue is not ordered oldest-queued-first")
+	}
+}
+
+func TestDismissPodcastItem(t *testing.T) {
+	a := newApp(t)
+	a.subscribe("s", "Show", 2, 2)
+	podID := a.podcast("Show").ID
+	seed := func(title string, status db.DownloadStatus) string {
+		item := db.PodcastItem{PodcastID: podID, Title: title, GUID: "tag:test-" + title, DownloadStatus: status}
+		if err := db.DB.Create(&item).Error; err != nil {
+			a.t.Fatal(err)
+		}
+
+		return item.ID
+	}
+	stuck := seed("Stuck episode", db.NotDownloaded)
+	done := seed("Done episode", db.Downloaded)
+
+	a.ok("POST", "/podcastitems/"+stuck+"/dismiss", "")
+	if e := a.episode("Show", "tag:test-Stuck episode"); e.DownloadStatus != db.Deleted {
+		t.Errorf("status = %d, want Deleted", e.DownloadStatus)
+	}
+	if _, body := a.send("GET", "/downloads", ""); strings.Contains(body, "Stuck episode") {
+		t.Error("dismissed episode is still in the queue")
+	}
+
+	res, body := a.send("POST", "/podcastitems/"+done+"/dismiss", "")
+	if res.StatusCode != http.StatusBadRequest || !strings.Contains(body, "already downloaded") {
+		t.Errorf("downloaded episode: status %d: %s", res.StatusCode, body)
+	}
+	if res, _ := a.send("POST", "/podcastitems/does-not-exist/dismiss", ""); res.StatusCode != http.StatusBadRequest {
+		t.Errorf("missing episode: status %d", res.StatusCode)
 	}
 }
 

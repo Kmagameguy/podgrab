@@ -50,8 +50,9 @@ export async function api(method, url, body) {
 
 /*
  * <button data-post="/url"> or data-delete="/url", with optional:
- *   data-confirm="Question?"  data-done="Toast"  data-remove="closest selector"
- *   data-toggle-paused        data-refresh-row
+ *   data-confirm="Question?"  data-done="Toast"  data-remove="selector (closest match)"
+ *   data-toggle-paused        data-refresh-row   data-refresh="selector (hx-get fragment)"
+ * data-refresh re-fetches the fragment so computed values on the page stay current.
  * Creates a bubbling "action:done" event.
  */
 async function runAction(button) {
@@ -71,6 +72,11 @@ async function runAction(button) {
   button.dispatchEvent(new CustomEvent('action:done', { bubbles: true }));
   if (remove) button.closest(remove)?.remove();
   if ('togglePaused' in button.dataset) button.closest('.podcast').classList.toggle('paused');
+  if ('refresh' in button.dataset) {
+    const fragment = $(button.dataset.refresh);
+    const url = fragment?.getAttribute('hx-get');
+    if (fragment && url) await visit(url, { target: fragment, select: button.dataset.refresh });
+  }
   if ('refreshRow' in button.dataset) {
     const row = button.closest('[data-episode]');
     await htmx.ajax('GET', `/ui/episodes/${row.dataset.episode}`, { target: row, swap: 'outerHTML' });

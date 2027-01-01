@@ -259,6 +259,15 @@ func DeletePodcastItem(w http.ResponseWriter, r *http.Request) {
 	ok(w)
 }
 
+func DismissPodcastItem(w http.ResponseWriter, r *http.Request) {
+	if err := service.DismissEpisode(r.PathValue("id")); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"message": err.Error()})
+
+		return
+	}
+	ok(w)
+}
+
 func AddPodcast(w http.ResponseWriter, r *http.Request) {
 	var addPodcastData AddPodcastData
 	err := decodeJSON(r, &addPodcastData)

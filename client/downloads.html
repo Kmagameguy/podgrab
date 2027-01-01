@@ -11,13 +11,17 @@
         {{if .items}}
         <p>{{len .items}} pending{{if gt .pendingSize 0}} ({{formatFileSize .pendingSize}}){{end}}. Downloads that fail are retried automatically.</p>
         {{range .items}}
-        <article class="row" data-episode="{{.ID}}">
-          <div class="columns eight">
+        <article class="row podcastItem" data-episode="{{.ID}}">
+          <div class="columns six">
             <h4><a href="/podcasts/{{.PodcastID}}/view?q={{.GUID}}#episode-{{.ID}}">{{.Title}}</a>{{with .Podcast.Title}} // {{.}}{{end}}</h4>
           </div>
           <div class="columns two"><small title="{{formatDate .PubDate}}">{{naturalDate .PubDate}}</small></div>
           <div class="columns two">
             {{if gt .FileSize 1}}<small>{{formatFileSize .FileSize}}</small>{{else}}<small>size unknown</small>{{end}}
+          </div>
+          <div class="columns two">
+            <button type="button" class="button" title="Dismiss download" data-post="/podcastitems/{{.ID}}/dismiss"
+              data-done="Episode dismissed." data-remove=".row" data-refresh="#downloadQueue">{{template "icon" "x"}}</button>
           </div>
         </article>
         {{end}}
