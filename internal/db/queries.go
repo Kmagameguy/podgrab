@@ -202,6 +202,11 @@ func UpdatePodcastItemFileSize(podcastItemId string, size int64) error {
 	return result.Error
 }
 
+func UpdatePodcastItemFileURL(podcastItemId string, fileURL string) error {
+	result := DB.Model(PodcastItem{}).Where("id=?", podcastItemId).Update("file_url", fileURL)
+	return result.Error
+}
+
 func GetAllPodcastItemsWithoutImage() (*[]PodcastItem, error) {
 	var podcastItems []PodcastItem
 	result := DB.Preload(clause.Associations).Where("local_image is ?", nil).Where("image != ?", "").Where("download_status=?", Downloaded).Order("created_at desc").Find(&podcastItems)

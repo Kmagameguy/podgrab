@@ -250,17 +250,17 @@ func AddPodcastItems(podcast *db.Podcast, newPodcast bool) error {
 	}
 
 	existingItems, err := db.GetPodcastItemsByPodcastIdAndGUIDs(podcast.ID, allGuids)
-	keyMap := make(map[string]int)
+	byGUID := make(map[string]db.PodcastItem)
 
 	for _, item := range *existingItems {
-		keyMap[item.GUID] = 1
+		byGUID[item.GUID] = item
 	}
 	var latestDate = time.Time{}
 	var itemsAdded = make(map[string]string)
 	for i := 0; i < len(data.Channel.Item); i++ {
 		obj := data.Channel.Item[i]
 		var podcastItem db.PodcastItem
-		_, keyExists := keyMap[obj.Guid.Text]
+		existing, keyExists := byGUID[obj.Guid.Text]
 		if !keyExists {
 			duration, _ := strconv.Atoi(obj.Duration)
 			toParse := strings.TrimSpace(obj.PubDate)
@@ -335,6 +335,14 @@ func AddPodcastItems(podcast *db.Podcast, newPodcast bool) error {
 			}
 			db.CreatePodcastItem(&podcastItem)
 			itemsAdded[podcastItem.ID] = podcastItem.FileURL
+		} else if url := obj.Enclosure.URL; url != "" && url != existing.FileURL && existing.DownloadStatus != db.Downloaded {
+			// Hosts move episodes between tracking domains and CDNs. Refresh the
+			// stored addresses so queued episodes don't hold onto dead links.
+			if err := db.UpdatePodcastItemFileURL(existing.ID, url); err != nil {
+				Logger.Error("Could not update episode URL", "error", err, "episode", existing.ID)
+			} else {
+				Logger.Info("Refreshed episode URL", "episode", existing.Title, "from", existing.FileURL, "to", url)
+			}
 		}
 	}
 	if (latestDate != time.Time{}) {

@@ -171,7 +171,7 @@ func refresh(t *testing.T, p db.Podcast, newPodcast bool) {
 	}
 }
 
-func TestRefresh_KnownEpisodesAreMatchedByGUIDAndLeftAlone(t *testing.T) {
+func TestRefresh_KnownEpisodesAreMatchedByGUIDAndKeepTheirHistory(t *testing.T) {
 	_, feeds := newLibrary(t)
 	p := addPodcast(t, "Show", threeEpisodes(feeds))
 	refresh(t, p, true)
@@ -195,9 +195,25 @@ func TestRefresh_KnownEpisodesAreMatchedByGUIDAndLeftAlone(t *testing.T) {
 
 	for guid, b := range before {
 		a := after[guid]
-		if a.ID != b.ID || a.Title != b.Title || a.FileURL != b.FileURL || a.DownloadStatus != b.DownloadStatus ||
+		if a.ID != b.ID || a.Title != b.Title || a.DownloadStatus != b.DownloadStatus ||
 			a.DownloadPath != b.DownloadPath || a.IsPlayed != b.IsPlayed {
 			t.Errorf("%s changed\nbefore %+v\nafter  %+v", guid, b, a)
+		}
+		var want string
+		for _, m := range moved {
+			if m.GUID == guid {
+				want = feeds.URL + m.AudioPath
+			}
+		}
+		switch a.DownloadStatus {
+		case db.Downloaded:
+			if a.FileURL != b.FileURL {
+				t.Errorf("%s downloaded episode's url changed to %q", guid, a.FileURL)
+			}
+		default:
+			if a.FileURL != want {
+				t.Errorf("%s file url %q, want %q", guid, a.FileURL, want)
+			}
 		}
 	}
 }
@@ -400,6 +416,30 @@ func TestDownloadQueue_FailuresStayQueued(t *testing.T) {
 				t.Errorf("files left behind: %v", left)
 			}
 		})
+	}
+}
+
+func TestDownloadQueue_RefreshFollowsMovedEnclosures(t *testing.T) {
+	notFound := httptest.NewServer(http.NotFoundHandler())
+	defer notFound.Close()
+
+	_, feeds := newLibrary(t)
+	p := addPodcast(t, "Show", feeds.Show("s", "Show", fakefeed.Ep("s", 1, 1, "e")))
+	item := addEpisode(t, db.PodcastItem{PodcastID: p.ID, Title: "e", GUID: "s-guid-1",
+		FileURL: notFound.URL + "/dead.mp3", DownloadStatus: db.NotDownloaded})
+
+	downloadQueue(t)
+	if got := reload(item.ID); got.DownloadStatus != db.NotDownloaded {
+		t.Fatalf("status %d, want still queued", got.DownloadStatus)
+	}
+
+	refresh(t, p, false)
+	downloadQueue(t)
+
+	got := reload(item.ID)
+	if got.DownloadStatus != db.Downloaded || got.FileURL != feeds.URL+"/media/s-1.mp3" ||
+		read(got.DownloadPath) != fakefeed.Audio("/media/s-1.mp3") || feeds.Hits("/media/s-1.mp3") != 1 {
+		t.Errorf("episode not healed: %+v", got)
 	}
 }
 
