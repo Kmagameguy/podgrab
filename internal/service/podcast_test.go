@@ -222,9 +222,13 @@ func TestRefresh_KnownEpisodesAreMatchedByGUIDAndKeepTheirHistory(t *testing.T) 
 func TestRefresh_UnchangedFeedDoesNotRewriteEpisodes(t *testing.T) {
 	_, feeds := newLibrary(t)
 	p := addPodcast(t, "Show", threeEpisodes(feeds))
-	refresh(t, p, true)
-	before := episodes(t, p)
+	for n := 1; n <= 3; n++ {
+		addEpisode(t, db.PodcastItem{PodcastID: p.ID, Title: fmt.Sprintf("Part %d", n),
+			GUID: fmt.Sprintf("s-guid-%d", n), FileURL: feeds.URL + fmt.Sprintf("/media/s-%d.mp3", n),
+			DownloadStatus: db.NotDownloaded})
+	}
 
+	before := episodes(t, p)
 	time.Sleep(20 * time.Millisecond)
 	refresh(t, p, false)
 
@@ -250,6 +254,27 @@ func TestRefresh_EmptyEnclosureKeepsStoredURL(t *testing.T) {
 
 	if got := reload(item.ID); got.FileURL != "https://old.example.com/e.mp3" {
 		t.Errorf("stored url was replaced with %q", got.FileURL)
+	}
+}
+
+func TestRefresh_CalculatesEpisodeSizesAsTheyAreAdded(t *testing.T) {
+	_, feeds := newLibrary(t)
+	dead := fakefeed.Ep("s", 4, 4, "Dead link")
+	dead.AudioPath = "/nope/dead.mp3" // a path fakefeed 404s on
+	p := addPodcast(t, "Show", feeds.Show("s", "Show",
+		fakefeed.Ep("s", 1, 1, "One"), fakefeed.Ep("s", 2, 2, "Two"), dead))
+	refresh(t, p, true)
+
+	fakefeed.Eventually(t, "episodes to be sized", func() bool {
+		items := episodes(t, p)
+		return items["s-guid-1"].FileSize == int64(len(fakefeed.Audio("/media/s-1.mp3"))) &&
+			items["s-guid-2"].FileSize == int64(len(fakefeed.Audio("/media/s-2.mp3")))
+	})
+
+	// Give the dead scan time to fail.
+	time.Sleep(100 * time.Millisecond)
+	if got := episodes(t, p)["s-guid-4"].FileSize; got != 0 {
+		t.Errorf("dead link sized at %d bytes, want 0", got)
 	}
 }
 

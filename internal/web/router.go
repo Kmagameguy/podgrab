@@ -180,6 +180,7 @@ func NewRouter() http.Handler {
 	handle("GET /{$}", HomePage)
 	handle("GET /podcasts/{id}/view", PodcastPage)
 	handle("GET /episodes", AllEpisodesPage)
+	handle("GET /downloads", DownloadsPage)
 	handle("GET /allTags", AllTagsPage)
 	handle("GET /settings", SettingsPage)
 	handle("POST /settings", UpdateSetting)

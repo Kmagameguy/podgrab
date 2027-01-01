@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="{{if .setting.DarkMode}}dark{{else}}light{{end}}">
+  <head>
+    <title>{{.title}} - PodGrab</title>
+    {{template "head" .}}
+  </head>
+  <body hx-boost:inherited="target:#content select:#content swap:outerHTML">
+    <div class="container" id="content" hx-history-elt>
+      {{template "navbar" .}}
+      <div id="downloadQueue" hx-get="{{.action}}" hx-trigger="every 20s" hx-select="#downloadQueue" hx-swap="outerHTML">
+        {{if .items}}
+        <p>{{len .items}} pending{{if gt .pendingSize 0}} ({{formatFileSize .pendingSize}}){{end}}. Downloads that fail are retried automatically.</p>
+        {{range .items}}
+        <article class="row" data-episode="{{.ID}}">
+          <div class="columns eight">
+            <h4><a href="/podcasts/{{.PodcastID}}/view?q={{.GUID}}#episode-{{.ID}}">{{.Title}}</a>{{with .Podcast.Title}} // {{.}}{{end}}</h4>
+          </div>
+          <div class="columns two"><small title="{{formatDate .PubDate}}">{{naturalDate .PubDate}}</small></div>
+          <div class="columns two">
+            {{if gt .FileSize 1}}<small>{{formatFileSize .FileSize}}</small>{{else}}<small>size unknown</small>{{end}}
+          </div>
+        </article>
+        {{end}}
+        {{else}}
+        <p>The download queue is empty. Episodes queued for download will appear here.</p>
+        {{end}}
+      </div>
+    </div>
+    {{template "playerbar" .}}
+  </body>
+</html>

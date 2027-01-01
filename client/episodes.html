@@ -76,7 +76,7 @@
 </html>
 
 {{define "episode"}}
-<article class="row podcastItem IsPlayed-{{.IsPlayed}}" data-episode="{{.ID}}">
+<article class="row podcastItem IsPlayed-{{.IsPlayed}}" id="episode-{{.ID}}" data-episode="{{.ID}}">
   <div class="columns two">
     <img class="u-full-width" src="/podcastitems/{{.ID}}/image" alt="{{.Title}}" loading="lazy" />
   </div>

@@ -354,20 +354,21 @@ func AddPodcastItems(podcast *db.Podcast, newPodcast bool) error {
 	if (latestDate != time.Time{}) {
 		db.UpdateLastEpisodeDateForPodcast(podcast.ID, latestDate)
 	}
+	if len(itemsAdded) > 0 {
+		go updateSizeFromUrl(itemsAdded)
+	}
 	return err
 }
 
 func updateSizeFromUrl(itemUrlMap map[string]string) {
-
 	for id, url := range itemUrlMap {
 		size, err := GetFileSizeFromUrl(url)
 		if err != nil {
-			size = 1
+			continue
 		}
 
 		db.UpdatePodcastItemFileSize(id, size)
 	}
-
 }
 
 func UpdateAllFileSizes() {
