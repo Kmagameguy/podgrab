@@ -4,19 +4,19 @@
     <title>PodGrab</title>
     {{template "head" .}}
   </head>
-  <body>
-    <div class="container">
+  <body hx-boost:inherited="target:#content select:#content swap:outerHTML">
+    <div class="container" id="content" hx-history-elt>
       {{template "navbar" .}}
       <div class="row">
         <div class="columns two"><a href="/backups" class="button">Backups</a></div>
-        <div class="columns three"><a href="/opml" class="button" title="Export OPML file with original podcast urls">Export OPML (Original Urls)</a></div>
-        <div class="columns three"><a href="/opml?usePodgrabLink=true" class="button" title="Export OPML file with Podgrab podcast feed urls">Export OPML (Podgrab Urls)</a></div>
+        <div class="columns three"><a hx-boost="false" href="/opml" class="button" title="Export OPML file with original podcast urls">Export OPML (Original Urls)</a></div>
+        <div class="columns three"><a hx-boost="false" href="/opml?usePodgrabLink=true" class="button" title="Export OPML file with Podgrab podcast feed urls">Export OPML (Podgrab Urls)</a></div>
         <div class="columns two"><a title="Import this rss feed in your favorite podcast player" target="_blank" href="/rss" class="button">Rss Feed</a></div>
       </div>
       <hr />
       <div class="row">
         <div class="columns six">
-          <form id="settings" action="/settings" method="post">
+          <form id="settings" hx-boost="false" action="/settings" method="post">
             <h3>Settings</h3>
             <label><input type="checkbox" name="downloadOnAdd" value="true"{{if .setting.DownloadOnAdd}} checked{{end}} />
               <span class="label-body">Download episodes whenever new podcast is added</span></label>
@@ -64,5 +64,6 @@
         <tr><td>Feature Request</td><td><a href="https://github.com/kmagameguy/podgrab/issues?q=is%3Aissue+is%3Aopen+sort%3Aupdated-desc" target="_blank" rel="noopener noreferrer">Request here</a></td></tr>
       </table>
     </div>
+    {{template "playerbar" .}}
   </body>
 </html>

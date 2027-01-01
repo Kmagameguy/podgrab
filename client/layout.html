@@ -39,6 +39,32 @@
   <div id="overlay" data-menu></div>
 {{end}}
 
+{{define "playerbar"}}
+<footer id="playerBar" class="player-bar" aria-label="Player" hidden>
+  <a class="now" href="/player" title="Show the queue">
+    <img id="barArt" alt="" />
+    <span><strong id="barTitle"></strong><small id="barShow"></small></span>
+  </a>
+  <audio id="audio" controls preload="metadata"></audio>
+  <div class="controls">
+    <button type="button" id="prev" title="Previous">{{template "icon" "skip-back"}}</button>
+    <button type="button" id="next" title="Next">{{template "icon" "skip-forward"}}</button>
+    <button type="button" id="repeat" aria-pressed="false" title="Repeat">{{template "icon" "repeat"}}</button>
+    <button type="button" id="shuffle" aria-pressed="false" title="Shuffle">{{template "icon" "shuffle"}}</button>
+    <button type="button" id="speed" title="Playback speed">1X</button>
+  </div>
+</footer>
+<template id="queueRow">
+  <li>
+    <button type="button" class="song">
+      <span class="now-playing">{{template "icon" "volume-2"}}</span>
+      <span class="song-meta"><span class="song-title"></span><span class="song-date"></span><span class="song-artist"></span></span>
+      <span class="song-duration"></span>
+    </button>
+  </li>
+</template>
+{{end}}
+
 {{define "summary"}}
 <p class="summary{{if gt (len .) 300}} clamp{{end}}">{{.}}</p>
 {{- if gt (len .) 300}}<button type="button" class="link" data-more>show more</button>{{end}}

@@ -1,8 +1,7 @@
 // Adding podcasts by URL, by OPML upload, or from search results.
-import { $, api, toast } from './ui.js';
+import { $, api, onPage, toast } from './ui.js';
 
-const page = $('#addPodcast');
-if (page) {
+onPage('#addPodcast', (page) => {
   const source = $('select[name="searchSource"]', page);
   const saved = localStorage.getItem('searchSource');
   if (!location.search && [...source.options].some((option) => option.value === saved)) source.value = saved;
@@ -50,4 +49,4 @@ if (page) {
     }
     button.disabled = false;
   });
-}
+});

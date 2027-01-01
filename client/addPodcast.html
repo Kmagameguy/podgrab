@@ -4,12 +4,12 @@
     <title>Add Podcast - PodGrab</title>
     {{template "head" .}}
   </head>
-  <body>
-    <div class="container">
+  <body hx-boost:inherited="target:#content select:#content swap:outerHTML">
+    <div class="container" id="content" hx-history-elt>
       {{template "navbar" .}}
       <div id="addPodcast">
         <h4>Add using the direct link to rss feed</h4>
-        <form id="addByUrl" class="row">
+        <form id="addByUrl" hx-boost="false" class="row">
           <div class="nine columns"><input type="url" name="url" placeholder="Enter Podcast RSS feed to add" class="u-full-width" required /></div>
           <div class="three columns"><input type="submit" value="Add Podcast" class="u-full-width button" /></div>
         </form>
@@ -18,7 +18,7 @@
         <p><i><small>Most of the major podcast manager apps (eg. Podcast Addict) have the option to export add your
           podcast subscriptions in the opml format. You can migrate all your podcast in one go by exporting that OPML
           file and importing it here.</small></i></p>
-        <form id="addByOpml" class="row">
+        <form id="addByOpml" hx-boost="false" class="row">
           <div class="nine columns"><input type="file" name="file" accept="text/xml,.opml" required /></div>
           <div class="three columns"><input type="submit" value="Upload" class="u-full-width button" /></div>
         </form>
@@ -55,5 +55,6 @@
         </div>
       </div>
     </div>
+    {{template "playerbar" .}}
   </body>
 </html>

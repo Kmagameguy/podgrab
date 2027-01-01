@@ -1,12 +1,12 @@
 // The episode filter form. htmx fetches and this submits/remembers choices for the next visit to /episodes.
-import { $ } from './ui.js';
+import { $, onPage, visit } from './ui.js';
 
-const form = $('#filters');
-if (form) {
-  const panel = $('#filterPanel');
-  const saved = localStorage.getItem('episodesQuery');
-  if (location.pathname === '/episodes' && !location.search && saved) {
-    location.replace(`/episodes?${saved}`);
+onPage('#filters', (form) => {
+  const panel    = $('#filterPanel');
+  const remember = form.getAttribute('action') === '/episodes';
+  const saved    = localStorage.getItem('episodesQuery');
+  if (remember && !location.search && saved) {
+    visit(`/episodes?${saved}`, { replace: 'true' });
   }
 
   panel.open = localStorage.getItem('showFilters') === 'true';
@@ -27,14 +27,13 @@ if (form) {
   });
   form.addEventListener('submit', () => {
     clearTimeout(timer);
-    if (location.pathname === '/episodes') {
+    if (remember) {
       localStorage.setItem('episodesQuery', new URLSearchParams(new FormData(form)).toString());
     }
   });
   $('#resetFilters').addEventListener('click', () => localStorage.removeItem('episodesQuery'));
+});
 
-  document.addEventListener('change', (event) => {
-    if (!event.target.matches('[data-page-select]')) return;
-    location.assign(event.target.value);
-  });
-}
+document.addEventListener('change', (event) => {
+  if (event.target.matches('[data-page-select]')) visit(event.target.value, { push: 'true' });
+});

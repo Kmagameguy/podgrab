@@ -110,9 +110,8 @@ test('episodes: actions update the row', async ({ page }) => {
   await long.getByRole('button', { name: 'show more' }).click();
   await expect(long.locator('.summary')).not.toHaveClass(/clamp/);
 
-  const popup = page.waitForEvent('popup');
   await long.getByTitle('Play Episode').click();
-  await expect((await popup).locator('#queue li')).toHaveCount(1);
+  await expect(page.locator('#barTitle')).toHaveText('Part 6');
 });
 
 test('one podcast: the same list, ten per page', async ({ page }) => {
@@ -125,9 +124,9 @@ test('one podcast: the same list, ten per page', async ({ page }) => {
   await expect(page.locator('[data-episode]')).toHaveCount(3);
 });
 
-test('player: resumes, marks played, and takes episodes from another tab', async ({ context, page, request }) => {
+test('player: resumes, marks played and shuffles', async ({ page, request }) => {
   const item = await episode(request, 'Part 3');
-  const player = await context.newPage();
+  const player = page;
   await player.goto(`/player?itemIds=${item.ID}`);
   const audio = player.locator('#audio');
   await expect.poll(() => audio.evaluate((a) => a.readyState)).toBeGreaterThan(0);
@@ -140,8 +139,10 @@ test('player: resumes, marks played, and takes episodes from another tab', async
   await expect(player.locator('#speed')).toHaveText('1.1X');
   expect(await audio.evaluate((a) => a.playbackRate)).toBe(1.1);
 
-  await page.goto('/episodes');
+  await page.locator('.navbar').getByRole('link', { name: 'Episodes' }).click();
   await row(page, 'Part 4').getByTitle('Add Episode to existing player playlist').click();
+  await expect(page.getByRole('status')).toContainText('Episodes enqueued.');
+  await page.locator('.navbar').getByRole('link', { name: 'Player' }).click();
   await expect(player.locator('#queue li')).toHaveCount(2);
   await player.locator('#next').click();
   await expect(player.locator('#songName')).toHaveText('Part 4');
@@ -153,6 +154,61 @@ test('player: resumes, marks played, and takes episodes from another tab', async
   await expect(player.locator('#songName')).toHaveText('Part 3');
   await end();
   await expect(player.locator('#songName')).toHaveText('Part 3');
+});
+
+test('the footer player keeps playing while you move around', async ({ page, request }) => {
+  const first = await episode(request, 'Part 3');
+  await page.goto(`/player?itemIds=${first.ID}`);
+  const audio = page.locator('#audio');
+  await audio.evaluate((a) => { a.mark = true; a.loop = true; return a.play(); });
+  const playing = () => expect.poll(() => audio.evaluate((a) => a.mark === true && !a.paused)).toBe(true);
+  const nav = async (name) => {
+    await page.locator('.navbar').getByRole('link', { name, exact: true }).click();
+    await playing();
+  };
+  let saves = 0;
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/settings')) saves++; });
+
+  await nav('Home');
+  await page.selectOption('#sort', 'name-desc'); // page scripts run again after a swap
+  expect(await page.locator('.podcast h3').first().textContent()).toBe('A Second Show');
+
+  await page.evaluate(() => localStorage.setItem('episodesQuery', 'q=chapter'));
+  await nav('Episodes');
+  await expect(page).toHaveURL(/q=chapter/);
+  await expect(page.locator('[data-episode]')).toHaveCount(3);
+  await page.getByText('Filters').click();
+  await page.getByTitle('Reset Filters').click();
+  await expect(page.locator('#pageTitle')).toHaveText('Episodes (10)');
+  await page.getByTitle('Play items in this page').click();
+  await expect(page.locator('#barTitle')).not.toHaveText('Part 3');
+  await audio.evaluate((a) => { a.loop = true; });
+  await playing();
+
+  await nav('Settings');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('status')).toContainText('Settings saved');
+  expect(saves).toBe(1);
+
+  await page.goBack();
+  await expect(page.locator('#pageTitle')).toHaveText('Episodes (10)');
+  await playing();
+  await page.goForward();
+  await expect(page.locator('#settings')).toBeVisible();
+  await playing();
+
+  await nav('Player');
+  await expect(page.locator('#queue li')).toHaveCount(10);
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.locator('#burger').click();
+  await page.locator('.drawer').getByRole('link', { name: 'Tags' }).click();
+  await expect(page.locator('#pageTitle')).toHaveText('Tags');
+  await expect(page.locator('html')).not.toHaveClass(/menu-open/);
+  await playing();
+  await page.screenshot({ path: '/tmp/phone.png' });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.screenshot({ path: '/tmp/desktop.png' });
 });
 
 test('settings are saved', async ({ page }) => {

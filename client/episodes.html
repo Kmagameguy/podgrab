@@ -4,8 +4,8 @@
     <title>{{.title}} - PodGrab</title>
     {{template "head" .}}
   </head>
-  <body>
-    <div class="container">
+  <body hx-boost:inherited="target:#content select:#content swap:outerHTML">
+    <div class="container" id="content" hx-history-elt>
       {{template "navbar" .}}
       <details id="filterPanel">
         <summary class="button u-full-width">Filters</summary>
@@ -71,6 +71,7 @@
         {{end}}
       </div>
     </div>
+    {{template "playerbar" .}}
   </body>
 </html>
 

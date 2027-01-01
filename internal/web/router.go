@@ -165,6 +165,7 @@ func NewRouter() http.Handler {
 	// HTML fragments for the web UI.
 	handle("GET /ui/episodes/{id}", EpisodeRow)
 	handle("GET /ui/podcasts/{id}/tags", TagEditor)
+	handle("GET /ui/queue", PlayQueue)
 
 	handle("GET /tags", GetAllTags)
 	handle("GET /tags/{id}", GetTagById)
@@ -188,7 +189,6 @@ func NewRouter() http.Handler {
 	handle("GET /player", PlayerPage)
 	handle("GET /rss", GetRss)
 
-	mux.Handle("GET /ws", NoHEAD(auth(http.HandlerFunc(Wshandler))))
 	mux.Handle("/", NoHEAD(NotFound(mux)))
 
 	app := Log(Recover(ContentSecurityPolicy(CrossOriginProtection(LoadSettings(mux)))))

@@ -179,14 +179,6 @@ input[type="submit"]:focus {
 }
 
 /* Shared pieces */
-.button-enqueue {
-  display: none;
-}
-
-.playerExists .button-enqueue {
-  display: inline-block;
-}
-
 .actions .button,
 .actions button,
 .podcastItem .button,
@@ -528,15 +520,6 @@ details.menu>div button {
   max-height: 280px;
 }
 
-.player audio {
-  width: 100%;
-  margin-top: 8px;
-}
-
-.controls button {
-  padding: 0 14px;
-}
-
 .controls [aria-pressed="true"] {
   color: var(--accent);
 }
@@ -594,4 +577,71 @@ details.menu>div button {
 .active .now-playing {
   visibility: visible;
   color: var(--accent) !important;
+}
+
+/* Footer player */
+body:has(#playerBar:not([hidden])) {
+  padding-bottom: 14rem;
+}
+
+.player-bar {
+  position: fixed;
+  z-index: 50;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 16px;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -4px 16px rgb(0 0 0 / 12%);
+}
+
+.now {
+  display: flex;
+  flex: 1 1 120px;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-decoration: none;
+}
+
+.now img {
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+}
+
+.now span {
+  min-width: 0;
+}
+
+.now strong,
+.now small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.player-bar audio {
+  order: 1;
+  flex: 1 1 100%;
+  min-width: 0;
+  height: 40px;
+}
+
+.player-bar button {
+  margin: 0;
+  padding: 0 8px;
+}
+
+@media (min-width: 750px) {
+  .player-bar audio {
+    order: 0;
+    flex: 2 1 280px;
+  }
 }

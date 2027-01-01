@@ -1,20 +1,21 @@
 // The tag editor dialog on the podcast list.
 import htmx from '../vendor/htmx.esm.min.js';
-import { $, api, toast } from './ui.js';
+import { $, api, onPage, toast, visit } from './ui.js';
 
-const dialog = $('#tagDialog');
-if (dialog) {
-  let podcast = '';
-  let changed = false;
-  const load = () => htmx.ajax('GET', `/ui/podcasts/${podcast}/tags`, { target: '#tagEditor', swap: 'innerHTML' });
+let podcast = '';
+let changed = false;
+const load = () => htmx.ajax('GET', `/ui/podcasts/${podcast}/tags`, { target: '#tagEditor', swap: 'innerHTML' });
 
-  document.addEventListener('click', async (event) => {
-    const button = event.target.closest('[data-edit-tags]');
-    if (!button) return;
-    podcast = button.dataset.editTags;
-    await load();
-    dialog.showModal();
-  });
+document.addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-edit-tags]');
+  if (!button) return;
+  podcast = button.dataset.editTags;
+  await load();
+  $('#tagDialog').showModal();
+});
+
+onPage('#tagDialog', (dialog) => {
+  changed = false;
 
   dialog.addEventListener('action:done', () => {
     changed = true;
@@ -34,6 +35,5 @@ if (dialog) {
     }
   });
 
-  // Reload so the cards and the tag filter show the new tags.
-  dialog.addEventListener('close', () => changed && location.reload());
-}
+  dialog.addEventListener('close', () => changed && visit('/'));
+});

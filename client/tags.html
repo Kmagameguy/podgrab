@@ -4,8 +4,8 @@
     <title>{{.title}} - PodGrab</title>
     {{template "head" .}}
   </head>
-  <body>
-    <div class="container">
+  <body hx-boost:inherited="target:#content select:#content swap:outerHTML">
+    <div class="container" id="content" hx-history-elt>
       {{template "navbar" .}}
       {{range .tags}}
       <div class="tag-row">
@@ -33,5 +33,6 @@
         {{if .nextPage}}<a href="?page={{.nextPage}}" class="button">Older</a>{{end}}
       </div>
     </div>
+    {{template "playerbar" .}}
   </body>
 </html>

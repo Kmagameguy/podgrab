@@ -160,6 +160,11 @@ func getItemsToPlay(itemIds []string, podcastId string, tagIds []string) []db.Po
 	return items
 }
 
+func PlayQueue(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	writeJSON(w, http.StatusOK, getItemsToPlay(query["itemIds"], query.Get("podcastId"), query["tagIds"]))
+}
+
 func PlayerPage(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	itemIds, hasItemIds := query["itemIds"]

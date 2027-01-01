@@ -4,8 +4,8 @@
     <title>PodGrab</title>
     {{template "head" .}}
   </head>
-  <body>
-    <div class="container">
+  <body hx-boost:inherited="target:#content select:#content swap:outerHTML">
+    <div class="container" id="content" hx-history-elt>
       {{template "navbar" .}}
       {{if len .podcasts}}
       <div class="toolbar">
@@ -112,6 +112,7 @@
       </div>
       {{end}}
     </div>
+    {{template "playerbar" .}}
   </body>
 </html>
 
@@ -125,7 +126,7 @@
   {{range .podcast.Tags}}<button type="button" class="pill remove" data-delete="/podcasts/{{$.podcast.ID}}/tags/{{.ID}}">{{template "icon" "circle-minus"}}{{.Label}}</button>{{end}}
 </p>
 {{end}}
-<form data-new-tag>
+<form data-new-tag hx-boost="false">
   <input type="text" name="label" placeholder="Create New Tag" required />
   <button type="submit">Add</button>
 </form>
