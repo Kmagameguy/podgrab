@@ -189,7 +189,6 @@ func NewRouter() http.Handler {
 	handle("GET /player", PlayerPage)
 	handle("GET /rss", GetRss)
 
-	mux.Handle("GET /ws", NoHEAD(auth(http.HandlerFunc(Wshandler))))
 	mux.Handle("/", NoHEAD(NotFound(mux)))
 
 	app := Log(Recover(ContentSecurityPolicy(CrossOriginProtection(LoadSettings(mux)))))

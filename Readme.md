@@ -148,18 +148,13 @@ The content security policy prevents inline `<script>` and `onclick`-style attri
 
 ### Setup
 
-- Behind a reverse proxy, enable *websocket support* and pass the browser's `Host` header through unchanged. Podgrab uses that for cross-origin protection. E.g. for nginx:
+- If you're using a reverse proxy be sure to pass the browser's `Host` header through unmodified. Podgrab uses that for cross-origin protection. E.g. for nginx:
 
   ```nginx
   location / {
       proxy_pass http://podgrab:8080;
       proxy_set_header Host $http_host;   # $host would drop the port
       proxy_set_header X-Forwarded-Proto $scheme;
-
-      # websocket support
-      proxy_http_version 1.1;
-      proxy_set_header Upgrade $http_upgrade;
-      proxy_set_header Connection "upgrade";
   }
   ```
 
