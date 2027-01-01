@@ -1,8 +1,7 @@
 // Sort, tag filter, and layout for the podcast list. Choices persist in localStorage.
-import { $ } from './ui.js';
+import { $, onPage, visit } from './ui.js';
 
-const list = $('#podcasts');
-if (list) {
+onPage('#podcasts', (list) => {
   const sort      = $('#sort');
   const tag       = $('#tagFilter'); // absent until a tag exists
   const layout    = $('#layout');
@@ -39,5 +38,5 @@ if (list) {
   }
   apply();
   // A card may have just been removed. Reload to see if we need to show the welcome text.
-  list.addEventListener('action:done', () => setTimeout(() => (list.querySelector('.podcast') ? apply() : location.reload())));
-}
+  list.addEventListener('action:done', () => setTimeout(() => (list.querySelector('.podcast') ? apply() : visit('/'))));
+});

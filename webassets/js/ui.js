@@ -4,6 +4,21 @@ import htmx from '../vendor/htmx.esm.min.js';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 
+export function onPage(selector, init) {
+  const seen = new WeakSet();
+  const run = () => {
+    const element = $(selector);
+    if (!element || seen.has(element)) return;
+    seen.add(element);
+    init(element);
+  };
+  document.addEventListener('htmx:after:process', run);
+  run();
+}
+
+export const visit = (url, options) =>
+  htmx.ajax('GET', url, { target: '#content', select: '#content', swap: 'outerHTML', ...options });
+
 export function toast(message, type = 'info') {
   let box = $('#toasts');
   if (!box) {
@@ -63,21 +78,23 @@ async function runAction(button) {
 }
 
 document.addEventListener('click', (event) => {
-  const target = event.target.closest('[data-post], [data-delete], [data-play], [data-play-page], [data-menu], [data-more], [data-dialog], [data-close]');
+  const target = event.target.closest('[data-post], [data-delete], [data-menu], [data-more], [data-dialog], [data-close]');
   if (!target) return;
+
   const data = target.dataset;
 
-  if (data.post || data.delete) runAction(target);
-  else if (data.play) window.open(`/player?${data.play}`, 'podgrab_player');
-  else if ('playPage' in data) {
-    const ids = [...document.querySelectorAll('#results [data-episode]')].map((row) => ['itemIds', row.dataset.episode]);
-    window.open(`/player?${new URLSearchParams(ids)}`, 'podgrab_player');
-  } else if ('menu' in data) document.documentElement.classList.toggle('menu-open');
-  else if ('more' in data) {
+  if (data.post || data.delete) {
+    runAction(target);
+  } else if ('menu' in data) {
+    document.documentElement.classList.toggle('menu-open');
+  } else if ('more' in data) {
     const clamped = target.previousElementSibling.classList.toggle('clamp');
     target.textContent = clamped ? 'show more' : 'show less';
-  } else if (data.dialog) document.getElementById(data.dialog).showModal();
-  else if ('close' in data) target.closest('dialog').close();
+  } else if (data.dialog) {
+    document.getElementById(data.dialog).showModal();
+  } else if ('close' in data) {
+    target.closest('dialog').close();
+  }
 });
 
 const placeholder = '/webassets/blank.png';

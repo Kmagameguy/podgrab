@@ -165,6 +165,7 @@ func NewRouter() http.Handler {
 	// HTML fragments for the web UI.
 	handle("GET /ui/episodes/{id}", EpisodeRow)
 	handle("GET /ui/podcasts/{id}/tags", TagEditor)
+	handle("GET /ui/queue", PlayQueue)
 
 	handle("GET /tags", GetAllTags)
 	handle("GET /tags/{id}", GetTagById)
