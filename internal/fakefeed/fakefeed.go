@@ -6,6 +6,7 @@ import (
 	"html"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -117,7 +118,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case strings.HasPrefix(p, "/media/"):
-		fmt.Fprint(w, Audio(p))
+		body := Audio(p)
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		fmt.Fprint(w, body)
 	case strings.HasPrefix(p, "/img/"):
 		fmt.Fprint(w, "image-bytes-for:"+p)
 	case strings.HasPrefix(p, "/feed/"):
