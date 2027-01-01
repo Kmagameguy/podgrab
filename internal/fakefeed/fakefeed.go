@@ -132,8 +132,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><title>%s</title><author>Author of %s</author><summary>About %s</summary><image><url>%s/img/%s.jpg</url></image>`,
 			esc(title), esc(slug), esc(slug), s.URL, slug)
 		for _, e := range s.items[slug] {
-			fmt.Fprintf(w, `<item><title>%s</title><guid isPermaLink="false">%s</guid><pubDate>%s</pubDate><duration>%s</duration><summary>%s</summary><description>%s</description><enclosure url="%s%s" type="audio/mpeg" length="1"/></item>`,
-				esc(e.Title), esc(e.GUID), esc(e.PubDate), esc(e.Duration), esc(e.Summary), esc(e.Desc), s.URL, e.AudioPath)
+			audioURL := ""
+			if e.AudioPath != "" {
+				audioURL = s.URL + e.AudioPath
+			}
+			fmt.Fprintf(w, `<item><title>%s</title><guid isPermaLink="false">%s</guid><pubDate>%s</pubDate><duration>%s</duration><summary>%s</summary><description>%s</description><enclosure url="%s" type="audio/mpeg" length="1"/></item>`,
+				esc(e.Title), esc(e.GUID), esc(e.PubDate), esc(e.Duration), esc(e.Summary), esc(e.Desc), audioURL)
 		}
 		fmt.Fprint(w, `</channel></rss>`)
 	default:

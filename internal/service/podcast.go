@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -236,6 +237,11 @@ func AddPodcast(url string) (db.Podcast, error) {
 
 }
 
+func isFetchableURL(raw string) bool {
+	parsed, err := url.Parse(raw)
+	return err == nil && parsed.Host != "" && (parsed.Scheme == "http" || parsed.Scheme == "https")
+}
+
 func AddPodcastItems(podcast *db.Podcast, newPodcast bool) error {
 	data, _, err := FetchURL(podcast.URL)
 	if err != nil {
@@ -335,9 +341,9 @@ func AddPodcastItems(podcast *db.Podcast, newPodcast bool) error {
 			}
 			db.CreatePodcastItem(&podcastItem)
 			itemsAdded[podcastItem.ID] = podcastItem.FileURL
-		} else if url := obj.Enclosure.URL; url != "" && url != existing.FileURL && existing.DownloadStatus != db.Downloaded {
+		} else if url := obj.Enclosure.URL; isFetchableURL(url) && url != existing.FileURL && existing.DownloadStatus != db.Downloaded {
 			// Hosts move episodes between tracking domains and CDNs. Refresh the
-			// stored addresses so queued episodes don't hold onto dead links.
+			// address of episodes that are not downloaded yet.
 			if err := db.UpdatePodcastItemFileURL(existing.ID, url); err != nil {
 				Logger.Error("Could not update episode URL", "error", err, "episode", existing.ID)
 			} else {
@@ -348,7 +354,6 @@ func AddPodcastItems(podcast *db.Podcast, newPodcast bool) error {
 	if (latestDate != time.Time{}) {
 		db.UpdateLastEpisodeDateForPodcast(podcast.ID, latestDate)
 	}
-	//go updateSizeFromUrl(itemsAdded)
 	return err
 }
 

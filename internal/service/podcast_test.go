@@ -179,6 +179,7 @@ func TestRefresh_KnownEpisodesAreMatchedByGUIDAndKeepTheirHistory(t *testing.T) 
 	service.SetPodcastItemAsDownloaded(before["s-guid-3"].ID, "/somewhere/3.mp3")
 	service.SetPodcastItemAsNotDownloaded(before["s-guid-2"].ID, db.Deleted)
 	service.SetPodcastItemPlayedStatus(before["s-guid-1"].ID, true)
+	service.SetPodcastItemBookmarkStatus(before["s-guid-1"].ID, true)
 	before = episodes(t, p)
 
 	// Hosts often rewrite titles, addresses, and dates of old episodes.
@@ -196,7 +197,7 @@ func TestRefresh_KnownEpisodesAreMatchedByGUIDAndKeepTheirHistory(t *testing.T) 
 	for guid, b := range before {
 		a := after[guid]
 		if a.ID != b.ID || a.Title != b.Title || a.DownloadStatus != b.DownloadStatus ||
-			a.DownloadPath != b.DownloadPath || a.IsPlayed != b.IsPlayed {
+			a.DownloadPath != b.DownloadPath || a.IsPlayed != b.IsPlayed || a.BookmarkDate != b.BookmarkDate {
 			t.Errorf("%s changed\nbefore %+v\nafter  %+v", guid, b, a)
 		}
 		var want string
@@ -215,6 +216,40 @@ func TestRefresh_KnownEpisodesAreMatchedByGUIDAndKeepTheirHistory(t *testing.T) 
 				t.Errorf("%s file url %q, want %q", guid, a.FileURL, want)
 			}
 		}
+	}
+}
+
+func TestRefresh_UnchangedFeedDoesNotRewriteEpisodes(t *testing.T) {
+	_, feeds := newLibrary(t)
+	p := addPodcast(t, "Show", threeEpisodes(feeds))
+	refresh(t, p, true)
+	before := episodes(t, p)
+
+	time.Sleep(20 * time.Millisecond)
+	refresh(t, p, false)
+
+	for guid, b := range episodes(t, p) {
+		if !b.UpdatedAt.Equal(before[guid].UpdatedAt) {
+			t.Errorf("%s row was rewritten (updated_at %v -> %v)", guid, before[guid].UpdatedAt, b.UpdatedAt)
+		}
+		if b.FileURL != before[guid].FileURL {
+			t.Errorf("%s url changed to %q", guid, b.FileURL)
+		}
+	}
+}
+
+func TestRefresh_EmptyEnclosureKeepsStoredURL(t *testing.T) {
+	_, feeds := newLibrary(t)
+	empty := fakefeed.Ep("s", 1, 1, "e")
+	empty.AudioPath = ""
+	p := addPodcast(t, "Show", feeds.Show("s", "Show", empty))
+	item := addEpisode(t, db.PodcastItem{PodcastID: p.ID, Title: "e", GUID: "s-guid-1",
+		FileURL: "https://old.example.com/e.mp3", DownloadStatus: db.NotDownloaded})
+
+	refresh(t, p, false)
+
+	if got := reload(item.ID); got.FileURL != "https://old.example.com/e.mp3" {
+		t.Errorf("stored url was replaced with %q", got.FileURL)
 	}
 }
 
@@ -440,6 +475,22 @@ func TestDownloadQueue_RefreshFollowsMovedEnclosures(t *testing.T) {
 	if got.DownloadStatus != db.Downloaded || got.FileURL != feeds.URL+"/media/s-1.mp3" ||
 		read(got.DownloadPath) != fakefeed.Audio("/media/s-1.mp3") || feeds.Hits("/media/s-1.mp3") != 1 {
 		t.Errorf("episode not healed: %+v", got)
+	}
+}
+
+func TestDownloadQueue_MalformedURLsStayQueued(t *testing.T) {
+	for _, raw := range []string{"http://[::1", "100%.mp3", "javascript:alert(1)"} {
+		t.Run(raw, func(t *testing.T) {
+			newLibrary(t)
+			p := addPodcast(t, "Show", "u")
+			item := addEpisode(t, db.PodcastItem{PodcastID: p.ID, Title: "e", FileURL: raw, DownloadStatus: db.NotDownloaded})
+
+			downloadQueue(t)
+
+			if got := reload(item.ID); got.DownloadStatus != db.NotDownloaded || got.DownloadPath != "" {
+				t.Errorf("status %d path %q", got.DownloadStatus, got.DownloadPath)
+			}
+		})
 	}
 }
 
