@@ -34,9 +34,18 @@ test.beforeAll(async ({ request }) => {
 });
 
 test('every page loads', async ({ page }) => {
-  for (const path of ['/', '/episodes', '/add', '/player', '/allTags', '/settings', '/backups']) {
-    await page.goto(path);
-    await expect(page.locator('#pageTitle')).toBeVisible();
+  await page.goto('/');
+  for (const [href, title] of [
+    ['/episodes', 'Episodes'],
+    ['/downloads', 'Downloads'],
+    ['/add', 'Add Podcast'],
+    ['/player', 'Playing Latest Episodes'],
+    ['/allTags', 'Tags'],
+    ['/settings', 'Update your preferences'],
+    ['/', 'Podgrab'],
+  ]) {
+    await page.click(`nav a[href="${href}"]`);
+    await expect(page.locator('#pageTitle')).toContainText(title);
   }
 });
 
