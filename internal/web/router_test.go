@@ -20,8 +20,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
-
 	"github.com/kmagameguy/podgrab/internal/db"
 	"github.com/kmagameguy/podgrab/internal/fakefeed"
 	"github.com/kmagameguy/podgrab/internal/model"
@@ -36,7 +34,6 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 
-	go web.HandleWebsocketMessages()
 	os.Exit(m.Run())
 }
 
@@ -840,7 +837,7 @@ func TestRoutes_HEADNeverRunsAHandler(t *testing.T) {
 	a := newApp(t)
 	a.subscribe("s", "Show", 1, 1)
 	e, id := a.episode("Show", "s-guid-1"), a.podcast("Show").ID
-	for _, p := range []string{"/podcastitems/" + e.ID + "/file", "/podcasts/" + id + "/rss", "/podcasts", "/", "/ws"} {
+	for _, p := range []string{"/podcastitems/" + e.ID + "/file", "/podcasts/" + id + "/rss", "/podcasts", "/"} {
 		if res, _ := a.send("HEAD", p, ""); res.StatusCode != 404 {
 			t.Errorf("HEAD %s: status %d, want 404", p, res.StatusCode)
 		}
@@ -962,19 +959,6 @@ func TestStaticFiles_BackupsCanBeDownloadedButNotListed(t *testing.T) {
 	}
 }
 
-func (a *app) dial() *websocket.Conn {
-	a.t.Helper()
-	c, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(a.url, "http")+"/ws", nil)
-	if err != nil {
-		a.t.Fatal(err)
-	}
-
-	a.t.Cleanup(func() { c.Close() })
-	c.SetReadDeadline(time.Now().Add(10 * time.Second))
-
-	return c
-}
-
 func TestPassword(t *testing.T) {
 	a := newApp(t, "hunter2")
 	os.WriteFile(filepath.Join(a.data, "private.mp3"), []byte("secret"), 0o666)
@@ -995,14 +979,15 @@ func TestPassword(t *testing.T) {
 	if res, _ := a.send("GET", "/nope", ""); res.StatusCode != 404 {
 		t.Errorf("unknown path without a password: %d", res.StatusCode)
 	}
+}
 
-	ws := "ws" + strings.TrimPrefix(a.url, "http") + "/ws"
-	if _, res, err := websocket.DefaultDialer.Dial(ws, nil); err == nil || res == nil || res.StatusCode != 401 {
-		t.Errorf("websocket without a password: %v", err)
+func TestPlayQueue(t *testing.T) {
+	a := newApp(t)
+	a.subscribe("s", "Show", 2, 2)
+	item, podcast := a.episode("Show", "s-guid-1"), a.podcast("Show")
+	for _, query := range []string{"itemIds=" + item.ID, "podcastId=" + podcast.ID} {
+		if body := a.ok("GET", "/ui/queue?"+query, ""); !strings.Contains(body, item.ID) {
+			t.Errorf("%s: %.200s", query, body)
+		}
 	}
-	c, _, err := websocket.DefaultDialer.Dial(ws, http.Header{"Authorization": {right}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.Close()
 }
