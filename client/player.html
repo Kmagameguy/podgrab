@@ -4,20 +4,12 @@
     <title>{{.title}} - PodGrab</title>
     {{template "head" .}}
   </head>
-  <body>
-    <div class="container">
+  <body hx-boost:inherited="target:#content select:#content swap:outerHTML">
+    <div class="container" id="content" hx-history-elt>
       {{template "navbar" .}}
       <div id="player" class="player">
         <div class="player-main">
-          <img id="art" class="album-art" alt="" />
-          <audio id="audio" controls preload="metadata"></audio>
-          <div class="controls">
-            <button type="button" id="repeat" aria-pressed="false" title="Repeat">{{template "icon" "repeat"}}</button>
-            <button type="button" id="shuffle" aria-pressed="false" title="Shuffle">{{template "icon" "shuffle"}}</button>
-            <button type="button" id="speed" title="Playback speed">1X</button>
-            <button type="button" id="prev" title="Previous">{{template "icon" "skip-back"}}</button>
-            <button type="button" id="next" title="Next">{{template "icon" "skip-forward"}}</button>
-          </div>
+          <img id="art" class="album-art" alt="" hidden />
           <h5 id="songName"></h5>
           <div id="songShow"></div>
           <div id="songDate"></div>
@@ -26,16 +18,8 @@
         </div>
         <ol id="queue"></ol>
       </div>
+      <script type="application/json" id="playerData">{{.podcastItems}}</script>
     </div>
-    <template id="queueRow">
-      <li>
-        <button type="button" class="song">
-          <span class="now-playing">{{template "icon" "volume-2"}}</span>
-          <span class="song-meta"><span class="song-title"></span><span class="song-date"></span><span class="song-artist"></span></span>
-          <span class="song-duration"></span>
-        </button>
-      </li>
-    </template>
-    <script type="application/json" id="playerData">{{.podcastItems}}</script>
+    {{template "playerbar" .}}
   </body>
 </html>

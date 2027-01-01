@@ -4,8 +4,8 @@
     <title>PodGrab</title>
     {{template "head" .}}
   </head>
-  <body>
-    <div class="container">
+  <body hx-boost:inherited="target:#content select:#content swap:outerHTML">
+    <div class="container" id="content" hx-history-elt>
       {{template "navbar" .}}
       <table class="u-full-width">
         <thead><tr><th>Date</th><th>Path</th></tr></thead>
@@ -16,5 +16,6 @@
         </tbody>
       </table>
     </div>
+    {{template "playerbar" .}}
   </body>
 </html>
