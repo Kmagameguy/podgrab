@@ -4,7 +4,11 @@
 <br />
 <p align="center">
   <h1 align="center" style="margin-bottom:0px">Podgrab</h1>
+<<<<<<< Updated upstream
   <p align="center">Current Version - 2026.12.31.1</p>
+=======
+  <p align="center">Current Version - 2027.01.01</p>
+>>>>>>> Stashed changes
 
   <p align="center">
     A self-hosted podcast manager to download episodes as soon as they become live
