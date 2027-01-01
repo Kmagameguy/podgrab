@@ -23,6 +23,10 @@ func Init() (*gorm.DB, error) {
 		return nil, err
 	}
 
+	if err := db.Exec("PRAGMA journal_mode=WAL").Error; err != nil {
+		return nil, fmt.Errorf("failed to enable SQLite WAL mode: %w", err)
+	}
+
 	localDB, _ := db.DB()
 	localDB.SetMaxIdleConns(10)
 	DB = db
