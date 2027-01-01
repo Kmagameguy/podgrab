@@ -223,7 +223,8 @@ func deleteOldBackup() {
 }
 
 func GetFileSizeFromUrl(url string) (int64, error) {
-	resp, err := http.Head(url)
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Head(url)
 	if err != nil {
 		return 0, err
 	}
