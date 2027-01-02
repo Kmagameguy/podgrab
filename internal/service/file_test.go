@@ -16,6 +16,8 @@ import (
 	"github.com/kmagameguy/podgrab/internal/db"
 	"github.com/kmagameguy/podgrab/internal/fakefeed"
 	"github.com/kmagameguy/podgrab/internal/service"
+	"github.com/libtnb/sqlite"
+	"gorm.io/gorm"
 )
 
 func TestDownload_Filenames(t *testing.T) {
@@ -118,6 +120,7 @@ func TestDownloadImageAndNfo_PlacedBesideTheEpisodes(t *testing.T) {
 
 func TestCreateBackup_ContainsTheDatabaseAndKeepsFive(t *testing.T) {
 	newLibrary(t)
+	addPodcast(t, "Show", "u")
 	config := os.Getenv("CONFIG")
 	for i := 1; i <= 5; i++ {
 		write(t, filepath.Join(config, "backups", fmt.Sprintf("podgrab_backup_2020.01.0%d_000000.tar.gz", i)), "old")
@@ -150,8 +153,42 @@ func TestCreateBackup_ContainsTheDatabaseAndKeepsFive(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	body, _ := io.ReadAll(r)
-	if filepath.Base(h.Name) != "podgrab.db" || string(body) != read(filepath.Join(config, "podgrab.db")) {
-		t.Errorf("backup holds %s (%d bytes), not a copy of the database", h.Name, len(body))
+	if filepath.Base(h.Name) != "podgrab.db" {
+		t.Fatalf("backup holds %s", h.Name)
+	}
+
+	body, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	restored := filepath.Join(t.TempDir(), "restored.db")
+	write(t, restored, string(body))
+	conn, err := gorm.Open(sqlite.Open(restored), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var podcasts int64
+	if err := conn.Model(&db.Podcast{}).Count(&podcasts).Error; err != nil || podcasts != 1 {
+		t.Errorf("restored backup has %d podcasts, want 1 (err %v)", podcasts, err)
+	}
+}
+
+func TestCreateBackup_FailureLeavesNoPartialArchive(t *testing.T) {
+	newLibrary(t)
+	conn, err := db.DB.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	conn.Close() // force an error
+
+	if _, err := service.CreateBackup(); err == nil {
+		t.Fatal("want an error")
+	}
+
+	if files, _ := service.GetAllBackupFiles(); len(files) != 0 {
+		t.Errorf("left behind: %v", files)
 	}
 }

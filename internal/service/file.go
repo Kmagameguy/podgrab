@@ -244,36 +244,49 @@ func GetFileSizeFromUrl(url string) (int64, error) {
 }
 
 func CreateBackup() (string, error) {
-
 	backupFileName := "podgrab_backup_" + time.Now().Format("2006.01.02_150405") + ".tar.gz"
 	folder := createConfigFolderIfNotExists("backups")
 	configPath := os.Getenv("CONFIG")
+
+	scratch, err := os.MkdirTemp(configPath, ".backup-*")
+	if err != nil {
+		return "", fmt.Errorf("create snapshot folder: %w", err)
+	}
+	defer os.RemoveAll(scratch)
+
+	// use VACUUM INTO to collect everything since the db runs w/WAL mode
+	snapshot := filepath.Join(scratch, "podgrab.db")
+	if err := db.DB.Exec("VACUUM INTO ?", snapshot).Error; err != nil {
+		return "", fmt.Errorf("snapshot database: %w", err)
+	}
+
 	tarballFilePath := path.Join(folder, backupFileName)
-	file, err := os.Create(tarballFilePath)
-	if err != nil {
-		return "", errors.New(fmt.Sprintf("Could not create tarball file '%s', got error '%s'", tarballFilePath, err.Error()))
+	if err := writeTarball(tarballFilePath, snapshot, path.Join(configPath, "podgrab.db")); err != nil {
+		_ = os.Remove(tarballFilePath)
+		return "", fmt.Errorf("write tarball %q: %w", tarballFilePath, err)
 	}
-	defer file.Close()
 
-	dbPath := path.Join(configPath, "podgrab.db")
-	_, err = os.Stat(dbPath)
-	if err != nil {
-		return "", errors.New(fmt.Sprintf("Could not find db file '%s', got error '%s'", dbPath, err.Error()))
-	}
-	gzipWriter := gzip.NewWriter(file)
-	defer gzipWriter.Close()
+	deleteOldBackup()
 
-	tarWriter := tar.NewWriter(gzipWriter)
-	defer tarWriter.Close()
-
-	err = addFileToTarWriter(dbPath, tarWriter)
-	if err == nil {
-		deleteOldBackup()
-	}
-	return backupFileName, err
+	return backupFileName, nil
 }
 
-func addFileToTarWriter(filePath string, tarWriter *tar.Writer) error {
+func writeTarball(dest, src, name string) (err error) {
+	file, err := os.Create(dest)
+	if err != nil {
+		return err
+	}
+
+	gzipWriter := gzip.NewWriter(file)
+	tarWriter  := tar.NewWriter(gzipWriter)
+	defer func() {
+		err = errors.Join(err, tarWriter.Close(), gzipWriter.Close(), file.Close())
+	}()
+
+	return addFileToTarWriter(src, name, tarWriter)
+}
+
+func addFileToTarWriter(filePath, name string, tarWriter *tar.Writer) error {
 	file, err := os.Open(filePath)
 	if err != nil {
 		return errors.New(fmt.Sprintf("Could not open file '%s', got error '%s'", filePath, err.Error()))
@@ -286,7 +299,7 @@ func addFileToTarWriter(filePath string, tarWriter *tar.Writer) error {
 	}
 
 	header := &tar.Header{
-		Name:    filePath,
+		Name:    name,
 		Size:    stat.Size(),
 		Mode:    int64(stat.Mode()),
 		ModTime: stat.ModTime(),
