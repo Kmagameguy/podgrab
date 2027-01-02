@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -249,49 +250,33 @@ func AddPodcastItems(podcast *db.Podcast, newPodcast bool) error {
 	}
 	setting := db.GetOrCreateSetting()
 	limit := setting.InitialDownloadCount
-	var allGuids []string
-	for i := 0; i < len(data.Channel.Item); i++ {
-		obj := data.Channel.Item[i]
-		allGuids = append(allGuids, obj.Guid.Text)
+
+	var existingItems []db.PodcastItem
+	if err := db.GetAllPodcastItemsByPodcastId(podcast.ID, &existingItems); err != nil {
+		return err
 	}
 
-	existingItems, err := db.GetPodcastItemsByPodcastIdAndGUIDs(podcast.ID, allGuids)
-	byGUID := make(map[string]db.PodcastItem)
-
-	for _, item := range *existingItems {
-		byGUID[item.GUID] = item
+	byKey := make(map[string]db.PodcastItem)
+	storedURLs := make(map[[2]string]bool) // {key, file URL}
+	for _, item := range existingItems {
+		key := episodeKey(item.GUID, item.Title, item.PubDate, item.FileURL)
+		byKey[key] = item
+		storedURLs[[2]string{key, item.FileURL}] = true
 	}
+
 	var latestDate = time.Time{}
 	var itemsAdded = make(map[string]string)
 	for i := 0; i < len(data.Channel.Item); i++ {
 		obj := data.Channel.Item[i]
 		var podcastItem db.PodcastItem
-		existing, keyExists := byGUID[obj.Guid.Text]
+		pubDate := parsePubDate(obj.PubDate)
+		fileURL := obj.Enclosure.URL
+		key := episodeKey(obj.Guid.Text, obj.Title, pubDate, fileURL)
+		existing, keyExists := byKey[key]
 		if !keyExists {
 			duration, _ := strconv.Atoi(obj.Duration)
-			toParse := strings.TrimSpace(obj.PubDate)
 
-			pubDate, _ := time.Parse(time.RFC1123Z, toParse)
-			if (pubDate == time.Time{}) {
-				pubDate, _ = time.Parse(time.RFC1123, toParse)
-			}
-			if (pubDate == time.Time{}) {
-				//	RFC1123     = "Mon, 02 Jan 2006 15:04:05 MST"
-				modifiedRFC1123 := "Mon, 2 Jan 2006 15:04:05 MST"
-				pubDate, _ = time.Parse(modifiedRFC1123, toParse)
-			}
-			if (pubDate == time.Time{}) {
-				//	RFC1123Z    = "Mon, 02 Jan 2006 15:04:05 -0700" // RFC1123 with numeric zone
-				modifiedRFC1123Z := "Mon, 2 Jan 2006 15:04:05 -0700"
-				pubDate, _ = time.Parse(modifiedRFC1123Z, toParse)
-			}
-			if (pubDate == time.Time{}) {
-				//	RFC1123Z    = "Mon, 02 Jan 2006 15:04:05 -0700" // RFC1123 with numeric zone
-				modifiedRFC1123Z := "Mon, 02 Jan 2006 15:04:05 -0700"
-				pubDate, _ = time.Parse(modifiedRFC1123Z, toParse)
-			}
-
-			if (pubDate == time.Time{}) {
+			if pubDate.IsZero() {
 				fmt.Printf("Cant format date : %s", obj.PubDate)
 			}
 
@@ -341,13 +326,13 @@ func AddPodcastItems(podcast *db.Podcast, newPodcast bool) error {
 			}
 			db.CreatePodcastItem(&podcastItem)
 			itemsAdded[podcastItem.ID] = podcastItem.FileURL
-		} else if url := obj.Enclosure.URL; isFetchableURL(url) && url != existing.FileURL && existing.DownloadStatus != db.Downloaded {
+		} else if isFetchableURL(fileURL) && !storedURLs[[2]string{key, fileURL}] && existing.DownloadStatus != db.Downloaded {
 			// Hosts move episodes between tracking domains and CDNs. Refresh the
 			// address of episodes that are not downloaded yet.
-			if err := db.UpdatePodcastItemFileURL(existing.ID, url); err != nil {
+			if err := db.UpdatePodcastItemFileURL(existing.ID, fileURL); err != nil {
 				Logger.Error("Could not update episode URL", "error", err, "episode", existing.ID)
 			} else {
-				Logger.Info("Refreshed episode URL", "episode", existing.Title, "from", existing.FileURL, "to", url)
+				Logger.Info("Refreshed episode URL", "episode", existing.Title, "from", existing.FileURL, "to", fileURL)
 			}
 		}
 	}
@@ -357,7 +342,32 @@ func AddPodcastItems(podcast *db.Podcast, newPodcast bool) error {
 	if len(itemsAdded) > 0 {
 		go updateSizeFromUrl(itemsAdded)
 	}
-	return err
+	return nil
+}
+
+var pubDateLayouts = []string{"Mon, 2 Jan 2006 15:04:05 -0700", "Mon, 2 Jan 2006 15:04:05 MST"}
+
+func parsePubDate(raw string) time.Time {
+	for _, layout := range pubDateLayouts {
+		if t, err := time.Parse(layout, strings.TrimSpace(raw)); err == nil {
+			return t
+		}
+	}
+
+	return time.Time{}
+}
+
+// episodeKey defaults to <guid> to identify a podcast episode, but that key is
+// optional in RSS. If one isn't provided, use the title and publishing date as the key.
+func episodeKey(guid, title string, published time.Time, fileURL string) string {
+	switch {
+	case guid != "":
+		return "guid " + guid
+	case !published.IsZero():
+		return fmt.Sprintf("date %d %s", published.Unix(), title)
+	default:
+		return "url " + cmp.Or(fileURL, title)
+	}
 }
 
 func updateSizeFromUrl(itemUrlMap map[string]string) {

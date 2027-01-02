@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -861,6 +863,102 @@ func TestOPML_ExportAndParse(t *testing.T) {
 	nested, err := service.ParseOpml(`<opml version="1.0"><body><outline text="group"><outline xmlUrl="u1"/></outline></body></opml>`)
 	if err != nil || nested.Body.Outline[0].Outline[0].XmlUrl != "u1" {
 		t.Errorf("nested outlines: %v %+v", err, nested)
+	}
+}
+
+// refreshAndSettle also waits for the size lookups which would
+// otherwise race with the next test that opens the database.
+func refreshAndSettle(t *testing.T, p db.Podcast, newPodcast bool) {
+	t.Helper()
+	refresh(t, p, newPodcast)
+	fakefeed.Eventually(t, "episode sizes", func() bool {
+		var unsized int64
+		db.DB.Model(&db.PodcastItem{}).Where("file_size = 0").Count(&unsized)
+
+		return unsized == 0
+	})
+}
+
+func storedEpisodes(t *testing.T, p db.Podcast) map[string][]string {
+	t.Helper()
+	var items []db.PodcastItem
+	if err := db.GetAllPodcastItemsByPodcastId(p.ID, &items); err != nil {
+		t.Fatal(err)
+	}
+
+	urls := map[string][]string{} // title -> file URLs
+	for _, i := range items {
+		urls[i.Title] = append(urls[i.Title], i.FileURL)
+	}
+
+	return urls
+}
+
+func withoutGUID(n int, title string) fakefeed.Episode {
+	e := fakefeed.Ep("s", n, n, title)
+	e.GUID = ""
+
+	return e
+}
+
+func TestRefresh_FeedWithoutGUIDsAddsNewEpisodes(t *testing.T) {
+	_, feeds := newLibrary(t)
+	p := addPodcast(t, "Show", feeds.Show("s", "Show", withoutGUID(2, "B"), withoutGUID(1, "A")))
+	refreshAndSettle(t, p, true)
+	feeds.Publish("s", withoutGUID(3, "C"))
+	refreshAndSettle(t, p, false)
+	refreshAndSettle(t, p, false)
+
+	want := map[string][]string{
+		"A": {feeds.URL + "/media/s-1.mp3"},
+		"B": {feeds.URL + "/media/s-2.mp3"},
+		"C": {feeds.URL + "/media/s-3.mp3"},
+	}
+	if got := storedEpisodes(t, p); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestRefresh_FeedWithoutGUIDsFollowsMovedURLs(t *testing.T) {
+	_, feeds := newLibrary(t)
+	a, b := withoutGUID(1, "A"), withoutGUID(2, "B")
+	p := addPodcast(t, "Show", feeds.Show("s", "Show", b, a))
+	refreshAndSettle(t, p, true)
+	a.AudioPath, b.AudioPath = "/media/cdn/a.mp3", "/media/cdn/b.mp3"
+	feeds.Show("s", "Show", b, a)
+	refreshAndSettle(t, p, false)
+
+	want := map[string][]string{"A": {feeds.URL + a.AudioPath}, "B": {feeds.URL + b.AudioPath}}
+	if got := storedEpisodes(t, p); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestRefresh_FeedWithoutGUIDsRepairsRewrittenURLs(t *testing.T) {
+	_, feeds := newLibrary(t)
+	p := addPodcast(t, "Show", feeds.Show("s", "Show", withoutGUID(2, "B"), withoutGUID(1, "A")))
+	refreshAndSettle(t, p, true)
+	db.DB.Exec("update podcast_items set file_url = ?", feeds.URL+"/media/s-2.mp3")
+	refreshAndSettle(t, p, false)
+
+	want := map[string][]string{"A": {feeds.URL + "/media/s-1.mp3"}, "B": {feeds.URL + "/media/s-2.mp3"}}
+	if got := storedEpisodes(t, p); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestRefresh_FeedWithoutGUIDsKeepsTwinsApart(t *testing.T) {
+	_, feeds := newLibrary(t)
+	first, second := withoutGUID(1, "Part"), withoutGUID(1, "Part") // same title and date
+	second.AudioPath = "/media/other.mp3"
+	p := addPodcast(t, "Show", feeds.Show("s", "Show", first, second))
+	refreshAndSettle(t, p, true)
+	refreshAndSettle(t, p, false)
+
+	got := storedEpisodes(t, p)["Part"]
+	slices.Sort(got)
+	if want := []string{feeds.URL + "/media/other.mp3", feeds.URL + "/media/s-1.mp3"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 
