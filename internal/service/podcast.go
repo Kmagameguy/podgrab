@@ -710,9 +710,11 @@ func DeletePodcast(id string, deleteFiles bool) error {
 
 	}
 
-	err = deletePodcastFolder(podcast.Title)
-	if err != nil {
-		return err
+	if deleteFiles {
+		err = deletePodcastFolder(podcast.Title)
+	  if err != nil {
+		  return err
+		}
 	}
 
 	err = db.DeletePodcastById(id)
