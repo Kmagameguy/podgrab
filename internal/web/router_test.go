@@ -503,10 +503,15 @@ func TestSettings_AcceptFormPostsAndRejectBadValues(t *testing.T) {
 	for body, contentType := range map[string]string{
 		"maxDownloadConcurrency=lots":     form,
 		`{"initialDownloadCount":"five"}`: "application/json",
+		"maxDownloadConcurrency=":         form, // a cleared field
+		`{"maxDownloadConcurrency":-1}`:   "application/json",
 	} {
 		if res, _ := a.send("POST", "/settings", body, "Content-Type", contentType); res.StatusCode != 400 {
 			t.Errorf("%s: status %d, want 400", body, res.StatusCode)
 		}
+	}
+	if got := db.GetOrCreateSetting().MaxDownloadConcurrency; got != 2 {
+		t.Errorf("a rejected post changed the limit to %d", got)
 	}
 }
 

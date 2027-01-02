@@ -532,30 +532,29 @@ func DownloadMissingEpisodes() error {
 	if err != nil {
 		return err
 	}
-	var wg sync.WaitGroup
-	for index, item := range *data {
-		wg.Add(1)
-		go func(item db.PodcastItem, setting db.Setting) {
-			defer wg.Done()
-			url, err := Download(item.FileURL, item.Title, item.Podcast.Title, GetPodcastPrefix(&item, &setting))
-			if err != nil {
-				return // still queued, so the next run retries it
-			}
-			SetPodcastItemAsDownloaded(item.ID, url)
-		}(item, *setting)
 
-		if index%setting.MaxDownloadConcurrency == 0 {
-			wg.Wait()
-		}
+	slots := make(chan struct{}, max(setting.MaxDownloadConcurrency, 1))
+	var wg sync.WaitGroup
+	for _, item := range *data {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			url, err := Download(item.FileURL, item.Title, item.Podcast.Title, GetPodcastPrefix(&item, setting))
+			if err != nil {
+				return
+			}
+
+			SetPodcastItemAsDownloaded(item.ID, url)
+		})
 	}
 	wg.Wait()
 	return nil
 }
+
 func CheckMissingFiles() error {
 	data, err := db.GetAllPodcastItemsAlreadyDownloaded()
 	setting := db.GetOrCreateSetting()
 
-	//fmt.Println("Processing episodes: ", strconv.Itoa(len(*data)))
 	if err != nil {
 		return err
 	}
@@ -576,7 +575,6 @@ func DeleteEpisodeFile(podcastItemId string) error {
 	var podcastItem db.PodcastItem
 	err := db.GetPodcastItemById(podcastItemId, &podcastItem)
 
-	//fmt.Println("Processing episodes: ", strconv.Itoa(len(*data)))
 	if err != nil {
 		return err
 	}
@@ -797,6 +795,10 @@ func GetSearchFromPodcastIndex(pod *podcastindex.Podcast) *model.CommonSearchRes
 func UpdateSettings(downloadOnAdd bool, initialDownloadCount int, autoDownload bool,
 	appendDateToFileName bool, appendEpisodeNumberToFileName bool, darkMode bool, downloadEpisodeImages bool,
 	generateNFOFile bool, dontDownloadDeletedFromDisk bool, baseUrl string, maxDownloadConcurrency int, userAgent string) error {
+	if maxDownloadConcurrency < 1 {
+		return errors.New("the limit on simultaneous downloads must be at least 1")
+	}
+
 	setting := db.GetOrCreateSetting()
 
 	setting.AutoDownload = autoDownload

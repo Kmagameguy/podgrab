@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -860,5 +861,37 @@ func TestOPML_ExportAndParse(t *testing.T) {
 	nested, err := service.ParseOpml(`<opml version="1.0"><body><outline text="group"><outline xmlUrl="u1"/></outline></body></opml>`)
 	if err != nil || nested.Body.Outline[0].Outline[0].XmlUrl != "u1" {
 		t.Errorf("nested outlines: %v %+v", err, nested)
+	}
+}
+
+func TestDownloadQueue_HonorsTheConcurrencyLimit(t *testing.T) {
+	for limit, wantPeak := range map[int]int32{-1: 1, 0: 1, 1: 1, 3: 3} {
+		t.Run(fmt.Sprintf("limit=%d", limit), func(t *testing.T) {
+			newLibrary(t)
+			configure(t, func(s *db.Setting) { s.MaxDownloadConcurrency = limit })
+
+			var active, peak, served atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				now := active.Add(1)
+				for old := peak.Load(); now > old && !peak.CompareAndSwap(old, now); old = peak.Load() {
+				}
+				time.Sleep(50 * time.Millisecond) // long enough for downloads to overlap
+				active.Add(-1)
+				served.Add(1)
+				w.Write([]byte("audio"))
+			}))
+			defer srv.Close()
+
+			p := addPodcast(t, "Show", "u")
+			for i := range 7 {
+				title := fmt.Sprintf("Episode %d", i)
+				addEpisode(t, db.PodcastItem{PodcastID: p.ID, Title: title, FileURL: fmt.Sprintf("%s/%d.mp3", srv.URL, i)})
+			}
+
+			downloadQueue(t)
+			if served.Load() != 7 || peak.Load() != wantPeak {
+				t.Errorf("served %d with peak %d, want 7 with peak %d", served.Load(), peak.Load(), wantPeak)
+			}
+		})
 	}
 }
