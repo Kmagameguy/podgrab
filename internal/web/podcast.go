@@ -152,27 +152,40 @@ func GetPodcastItemById(w http.ResponseWriter, r *http.Request) {
 }
 
 func GetPodcastItemImageById(w http.ResponseWriter, r *http.Request) {
-	var podcast db.PodcastItem
-	err := db.GetPodcastItemById(r.PathValue("id"), &podcast)
-	if err == nil {
-		if _, err = os.Stat(podcast.LocalImage); os.IsNotExist(err) {
-			http.Redirect(w, r, podcast.Image, http.StatusFound)
-		} else {
-			http.ServeFile(w, r, podcast.LocalImage)
-		}
+	var item db.PodcastItem
+	if err := db.GetPodcastItemById(r.PathValue("id"), &item); err != nil {
+		return
 	}
+
+	if _, err := os.Stat(item.LocalImage); err == nil {
+		http.ServeFile(w, r, item.LocalImage)
+		return
+	}
+
+	if item.Image != "" {
+		http.Redirect(w, r, item.Image, http.StatusFound)
+		return
+	}
+
+	servePodcastImage(w, r, item.Podcast)
 }
 
 func GetPodcastImageById(w http.ResponseWriter, r *http.Request) {
 	var podcast db.Podcast
 	err := db.GetPodcastById(r.PathValue("id"), &podcast)
 	if err == nil {
-		localPath := service.GetPodcastLocalImagePath(podcast.Image, podcast.Title)
-		if _, err = os.Stat(localPath); os.IsNotExist(err) {
-			http.Redirect(w, r, podcast.Image, http.StatusFound)
-		} else {
-			http.ServeFile(w, r, localPath)
-		}
+		servePodcastImage(w, r, podcast)
+	}
+}
+
+func servePodcastImage(w http.ResponseWriter, r *http.Request, podcast db.Podcast) {
+	localPath := service.GetPodcastLocalImagePath(podcast.Image, podcast.Title)
+	if _, err := os.Stat(localPath); !os.IsNotExist(err) {
+		http.ServeFile(w, r, localPath)
+	} else if podcast.Image != "" {
+		http.Redirect(w, r, podcast.Image, http.StatusFound)
+	} else {
+		http.Redirect(w, r, "/webassets/blank.png", http.StatusFound)
 	}
 }
 
