@@ -499,7 +499,7 @@ func UpdateSetting(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			writeJSON(w, http.StatusOK, map[string]any{"message": "Success"})
 		} else {
-			writeJSON(w, http.StatusBadRequest, err)
+			writeJSON(w, http.StatusBadRequest, map[string]any{"message": err.Error()})
 		}
 	} else {
 		fmt.Println(err.Error())

@@ -257,8 +257,7 @@ func TestEpisodeActions(t *testing.T) {
 	a.waitFor("Show", 7)
 }
 
-// Current behavior, not desired: every PATCH adds a copy of the podcast. Deleting the copy
-// ends up removing the original podcast's files.
+// Current behavior, not desired: every PATCH adds a copy of the podcast.
 func TestPatchEpisode_AddsADuplicatePodcast(t *testing.T) {
 	a := newApp(t)
 	a.subscribe("s", "Show", 1, 1)
@@ -279,8 +278,8 @@ func TestPatchEpisode_AddsADuplicatePodcast(t *testing.T) {
 			a.ok("DELETE", "/podcasts/"+p.ID, "")
 		}
 	}
-	if _, err := os.Stat(e.DownloadPath); !os.IsNotExist(err) {
-		t.Error("the real podcast's file survived deleting the copy")
+	if _, err := os.Stat(e.DownloadPath); err != nil {
+		t.Errorf("deleting the copy removed the real podcast's file: %v", err)
 	}
 }
 
@@ -504,10 +503,15 @@ func TestSettings_AcceptFormPostsAndRejectBadValues(t *testing.T) {
 	for body, contentType := range map[string]string{
 		"maxDownloadConcurrency=lots":     form,
 		`{"initialDownloadCount":"five"}`: "application/json",
+		"maxDownloadConcurrency=":         form, // a cleared field
+		`{"maxDownloadConcurrency":-1}`:   "application/json",
 	} {
 		if res, _ := a.send("POST", "/settings", body, "Content-Type", contentType); res.StatusCode != 400 {
 			t.Errorf("%s: status %d, want 400", body, res.StatusCode)
 		}
+	}
+	if got := db.GetOrCreateSetting().MaxDownloadConcurrency; got != 2 {
+		t.Errorf("a rejected post changed the limit to %d", got)
 	}
 }
 

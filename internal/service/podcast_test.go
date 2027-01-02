@@ -10,6 +10,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -692,7 +695,7 @@ func TestDeletePodcast(t *testing.T) {
 // Current behavior, not desired: "keep files" still removes the podcast's folder.
 func TestDeletePodcast_KeepFilesLeavesEverythingOnDisk(t *testing.T) {
 	data, _ := newLibrary(t)
-  a, _, ea, _ := two(t, data)
+	a, _, ea, _ := two(t, data)
 	notes := filepath.Join(data, "Alpha", "transcript.txt") // simulate random file in folder
 	write(t, notes, "original")
 	if err := service.DeletePodcast(a.ID, false); err != nil {
@@ -709,15 +712,39 @@ func TestDeletePodcast_KeepFilesLeavesEverythingOnDisk(t *testing.T) {
 	}
 }
 
-// Current behavior, not desired: a blank title makes the folder the whole DATA directory.
-func TestDeletePodcast_BlankTitleRemovesEveryFile(t *testing.T) {
-	data, _ := newLibrary(t)
-	neighbour := addDownloaded(t, addPodcast(t, "Neighbour", "n"), filepath.Join(data, "Neighbour", "One.mp3"))
-	if err := service.DeletePodcast(addPodcast(t, "", "x").ID, true); err != nil {
-		t.Log(err)
+func TestDeletePodcast_BlankTitleLeavesOtherFilesAlone(t *testing.T) {
+	for _, title := range []string{"", "   "} {
+		t.Run(fmt.Sprintf("%q", title), func(t *testing.T) {
+			data, _ := newLibrary(t)
+			neighbour := addDownloaded(t, addPodcast(t, "Neighbour", "n"), filepath.Join(data, "Neighbour", "One.mp3"))
+			blank := addPodcast(t, title, "x")
+			own := addDownloaded(t, blank, filepath.Join(data, "own.mp3"))
+			if err := service.DeletePodcast(blank.ID, true); err != nil {
+				t.Fatal(err)
+			}
+
+			if read(neighbour.DownloadPath) != "original" {
+				t.Error("the other podcast's file was deleted")
+			}
+
+			if !gone(own.DownloadPath) || service.GetPodcastById(blank.ID).ID != "" {
+				t.Error("the blank-titled podcast was not deleted")
+			}
+		})
 	}
-	if !gone(neighbour.DownloadPath) {
-		t.Error("the other podcast's file survived")
+}
+
+func TestDeletePodcast_SharedFolderKeepsTheOtherPodcastsFiles(t *testing.T) {
+	data, _ := newLibrary(t)
+	first, second := addPodcast(t, "News", "1"), addPodcast(t, "News", "2")
+	mine := addDownloaded(t, first, filepath.Join(data, "News", "first.mp3"))
+	theirs := addDownloaded(t, second, filepath.Join(data, "News", "second.mp3"))
+	if err := service.DeletePodcast(first.ID, true); err != nil {
+		t.Fatal(err)
+	}
+
+	if !gone(mine.DownloadPath) || read(theirs.DownloadPath) != "original" {
+		t.Error("want only the deleted podcast's file removed")
 	}
 }
 
@@ -836,5 +863,133 @@ func TestOPML_ExportAndParse(t *testing.T) {
 	nested, err := service.ParseOpml(`<opml version="1.0"><body><outline text="group"><outline xmlUrl="u1"/></outline></body></opml>`)
 	if err != nil || nested.Body.Outline[0].Outline[0].XmlUrl != "u1" {
 		t.Errorf("nested outlines: %v %+v", err, nested)
+	}
+}
+
+// refreshAndSettle also waits for the size lookups which would
+// otherwise race with the next test that opens the database.
+func refreshAndSettle(t *testing.T, p db.Podcast, newPodcast bool) {
+	t.Helper()
+	refresh(t, p, newPodcast)
+	fakefeed.Eventually(t, "episode sizes", func() bool {
+		var unsized int64
+		db.DB.Model(&db.PodcastItem{}).Where("file_size = 0").Count(&unsized)
+
+		return unsized == 0
+	})
+}
+
+func storedEpisodes(t *testing.T, p db.Podcast) map[string][]string {
+	t.Helper()
+	var items []db.PodcastItem
+	if err := db.GetAllPodcastItemsByPodcastId(p.ID, &items); err != nil {
+		t.Fatal(err)
+	}
+
+	urls := map[string][]string{} // title -> file URLs
+	for _, i := range items {
+		urls[i.Title] = append(urls[i.Title], i.FileURL)
+	}
+
+	return urls
+}
+
+func withoutGUID(n int, title string) fakefeed.Episode {
+	e := fakefeed.Ep("s", n, n, title)
+	e.GUID = ""
+
+	return e
+}
+
+func TestRefresh_FeedWithoutGUIDsAddsNewEpisodes(t *testing.T) {
+	_, feeds := newLibrary(t)
+	p := addPodcast(t, "Show", feeds.Show("s", "Show", withoutGUID(2, "B"), withoutGUID(1, "A")))
+	refreshAndSettle(t, p, true)
+	feeds.Publish("s", withoutGUID(3, "C"))
+	refreshAndSettle(t, p, false)
+	refreshAndSettle(t, p, false)
+
+	want := map[string][]string{
+		"A": {feeds.URL + "/media/s-1.mp3"},
+		"B": {feeds.URL + "/media/s-2.mp3"},
+		"C": {feeds.URL + "/media/s-3.mp3"},
+	}
+	if got := storedEpisodes(t, p); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestRefresh_FeedWithoutGUIDsFollowsMovedURLs(t *testing.T) {
+	_, feeds := newLibrary(t)
+	a, b := withoutGUID(1, "A"), withoutGUID(2, "B")
+	p := addPodcast(t, "Show", feeds.Show("s", "Show", b, a))
+	refreshAndSettle(t, p, true)
+	a.AudioPath, b.AudioPath = "/media/cdn/a.mp3", "/media/cdn/b.mp3"
+	feeds.Show("s", "Show", b, a)
+	refreshAndSettle(t, p, false)
+
+	want := map[string][]string{"A": {feeds.URL + a.AudioPath}, "B": {feeds.URL + b.AudioPath}}
+	if got := storedEpisodes(t, p); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestRefresh_FeedWithoutGUIDsRepairsRewrittenURLs(t *testing.T) {
+	_, feeds := newLibrary(t)
+	p := addPodcast(t, "Show", feeds.Show("s", "Show", withoutGUID(2, "B"), withoutGUID(1, "A")))
+	refreshAndSettle(t, p, true)
+	db.DB.Exec("update podcast_items set file_url = ?", feeds.URL+"/media/s-2.mp3")
+	refreshAndSettle(t, p, false)
+
+	want := map[string][]string{"A": {feeds.URL + "/media/s-1.mp3"}, "B": {feeds.URL + "/media/s-2.mp3"}}
+	if got := storedEpisodes(t, p); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestRefresh_FeedWithoutGUIDsKeepsTwinsApart(t *testing.T) {
+	_, feeds := newLibrary(t)
+	first, second := withoutGUID(1, "Part"), withoutGUID(1, "Part") // same title and date
+	second.AudioPath = "/media/other.mp3"
+	p := addPodcast(t, "Show", feeds.Show("s", "Show", first, second))
+	refreshAndSettle(t, p, true)
+	refreshAndSettle(t, p, false)
+
+	got := storedEpisodes(t, p)["Part"]
+	slices.Sort(got)
+	if want := []string{feeds.URL + "/media/other.mp3", feeds.URL + "/media/s-1.mp3"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestDownloadQueue_HonorsTheConcurrencyLimit(t *testing.T) {
+	for limit, wantPeak := range map[int]int32{-1: 1, 0: 1, 1: 1, 3: 3} {
+		t.Run(fmt.Sprintf("limit=%d", limit), func(t *testing.T) {
+			newLibrary(t)
+			configure(t, func(s *db.Setting) { s.MaxDownloadConcurrency = limit })
+
+			var active, peak, served atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				now := active.Add(1)
+				for old := peak.Load(); now > old && !peak.CompareAndSwap(old, now); old = peak.Load() {
+				}
+				time.Sleep(50 * time.Millisecond) // long enough for downloads to overlap
+				active.Add(-1)
+				served.Add(1)
+				w.Write([]byte("audio"))
+			}))
+			defer srv.Close()
+
+			p := addPodcast(t, "Show", "u")
+			for i := range 7 {
+				title := fmt.Sprintf("Episode %d", i)
+				addEpisode(t, db.PodcastItem{PodcastID: p.ID, Title: title, FileURL: fmt.Sprintf("%s/%d.mp3", srv.URL, i)})
+			}
+
+			downloadQueue(t)
+			if served.Load() != 7 || peak.Load() != wantPeak {
+				t.Errorf("served %d with peak %d, want 7 with peak %d", served.Load(), peak.Load(), wantPeak)
+			}
+		})
 	}
 }
