@@ -690,15 +690,22 @@ func TestDeletePodcast(t *testing.T) {
 }
 
 // Current behavior, not desired: "keep files" still removes the podcast's folder.
-func TestDeletePodcast_KeepFilesStillRemovesTheFolder(t *testing.T) {
+func TestDeletePodcast_KeepFilesLeavesEverythingOnDisk(t *testing.T) {
 	data, _ := newLibrary(t)
-	p := addPodcast(t, "Show", "u")
-	item := addDownloaded(t, p, filepath.Join(data, "Show", "One.mp3"))
-	if err := service.DeletePodcast(p.ID, false); err != nil {
+  a, _, ea, _ := two(t, data)
+	notes := filepath.Join(data, "Alpha", "transcript.txt") // simulate random file in folder
+	write(t, notes, "original")
+	if err := service.DeletePodcast(a.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	if !gone(item.DownloadPath) {
-		t.Error("the file was kept")
+
+	for _, path := range []string{ea.DownloadPath, ea.LocalImage, notes} {
+		if gone(path) {
+			t.Errorf("%s was deleted", path)
+		}
+	}
+	if len(episodes(t, a)) != 0 || service.GetPodcastById(a.ID).ID != "" {
+		t.Error("the podcast is still in the library")
 	}
 }
 
@@ -706,7 +713,7 @@ func TestDeletePodcast_KeepFilesStillRemovesTheFolder(t *testing.T) {
 func TestDeletePodcast_BlankTitleRemovesEveryFile(t *testing.T) {
 	data, _ := newLibrary(t)
 	neighbour := addDownloaded(t, addPodcast(t, "Neighbour", "n"), filepath.Join(data, "Neighbour", "One.mp3"))
-	if err := service.DeletePodcast(addPodcast(t, "", "x").ID, false); err != nil {
+	if err := service.DeletePodcast(addPodcast(t, "", "x").ID, true); err != nil {
 		t.Log(err)
 	}
 	if !gone(neighbour.DownloadPath) {

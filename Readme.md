@@ -4,7 +4,7 @@
 <br />
 <p align="center">
   <h1 align="center" style="margin-bottom:0px">Podgrab</h1>
-  <p align="center">Current Version - 2027.01.01</p>
+  <p align="center">Current Version - 2027.01.01.1</p>
 
   <p align="center">
     A self-hosted podcast manager to download episodes as soon as they become live
@@ -53,6 +53,7 @@ I've been using podgrab for a number of years, so my backlog of episodes and con
 - [GORM](https://github.com/go-gorm/gorm)
 - [SQLite](https://www.sqlite.org/index.html)
 - [HTMX](https://htmx.org/)
+- [Lucide](https://lucide.dev/)
 
 ### Features
 - Download/Archive complete podcast

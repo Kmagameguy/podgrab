@@ -1067,3 +1067,31 @@ func TestPlayQueue(t *testing.T) {
 		}
 	}
 }
+
+func TestEpisodeImage_FallsBackToThePodcastCover(t *testing.T) {
+	a := newApp(t)
+	a.subscribe("s", "Show", 1, 1)
+	podcast, item := a.podcast("Show"), a.episode("Show", "s-guid-1")
+	image := "/podcastitems/" + item.ID + "/image"
+	redirect := func(path, to string) {
+		t.Helper()
+		if res, _ := a.send("GET", path, ""); res.StatusCode != 302 || res.Header.Get("Location") != to {
+			t.Errorf("GET %s: %d %q, want a redirect to %q", path, res.StatusCode, res.Header.Get("Location"), to)
+		}
+	}
+
+	if body := a.ok("GET", image, ""); body != "image-bytes-for:/img/s.jpg" {
+		t.Errorf("got %q, want the podcast cover", body)
+	}
+
+	os.Remove(service.GetPodcastLocalImagePath(podcast.Image, podcast.Title))
+	redirect(image, podcast.Image)
+
+	db.DB.Model(&db.PodcastItem{}).Where("id = ?", item.ID).Update("image", "http://example.test/episode.jpg")
+	redirect(image, "http://example.test/episode.jpg")
+
+	db.DB.Model(&db.PodcastItem{}).Where("id = ?", item.ID).Update("image", "")
+	db.DB.Model(&db.Podcast{}).Where("id = ?", podcast.ID).Update("image", "")
+	redirect(image, "/webassets/blank.png")
+	redirect("/podcasts/"+podcast.ID+"/image", "/webassets/blank.png")
+}

@@ -322,8 +322,10 @@ func getRequest(url string) (*http.Request, error) {
 
 	setting := db.GetOrCreateSetting()
 	if len(setting.UserAgent) > 0 {
-		req.Header.Add("User-Agent", setting.UserAgent)
+		req.Header.Set("User-Agent", setting.UserAgent)
 	}
+
+	req.Header.Set("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",)
 
 	return req, nil
 }

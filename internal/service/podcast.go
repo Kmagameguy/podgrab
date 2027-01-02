@@ -710,9 +710,11 @@ func DeletePodcast(id string, deleteFiles bool) error {
 
 	}
 
-	err = deletePodcastFolder(podcast.Title)
-	if err != nil {
-		return err
+	if deleteFiles {
+		err = deletePodcastFolder(podcast.Title)
+	  if err != nil {
+		  return err
+		}
 	}
 
 	err = db.DeletePodcastById(id)
@@ -733,13 +735,18 @@ func DeleteTag(id string) error {
 }
 
 func makeQuery(url string) ([]byte, error) {
-	//link := "https://www.goodreads.com/search/index.xml?q=Good%27s+Omens&key=" + "jCmNlIXjz29GoB8wYsrd0w"
-	//link := "https://www.goodreads.com/search/index.xml?key=jCmNlIXjz29GoB8wYsrd0w&q=Ender%27s+Game"
 	fmt.Println(url)
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
 		return nil, err
 	}
+
+	setting := db.GetOrCreateSetting()
+	if setting.UserAgent != "" {
+		req.Header.Set("User-Agent", setting.UserAgent)
+	}
+
+	req.Header.Set("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",)
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
