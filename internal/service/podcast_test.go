@@ -709,15 +709,39 @@ func TestDeletePodcast_KeepFilesLeavesEverythingOnDisk(t *testing.T) {
 	}
 }
 
-// Current behavior, not desired: a blank title makes the folder the whole DATA directory.
-func TestDeletePodcast_BlankTitleRemovesEveryFile(t *testing.T) {
-	data, _ := newLibrary(t)
-	neighbour := addDownloaded(t, addPodcast(t, "Neighbour", "n"), filepath.Join(data, "Neighbour", "One.mp3"))
-	if err := service.DeletePodcast(addPodcast(t, "", "x").ID, true); err != nil {
-		t.Log(err)
+func TestDeletePodcast_BlankTitleLeavesOtherFilesAlone(t *testing.T) {
+	for _, title := range []string{"", "   "} {
+		t.Run(fmt.Sprintf("%q", title), func(t *testing.T) {
+			data, _ := newLibrary(t)
+			neighbour := addDownloaded(t, addPodcast(t, "Neighbour", "n"), filepath.Join(data, "Neighbour", "One.mp3"))
+			blank := addPodcast(t, title, "x")
+			own := addDownloaded(t, blank, filepath.Join(data, "own.mp3"))
+			if err := service.DeletePodcast(blank.ID, true); err != nil {
+				t.Fatal(err)
+			}
+
+			if read(neighbour.DownloadPath) != "original" {
+				t.Error("the other podcast's file was deleted")
+			}
+
+			if !gone(own.DownloadPath) || service.GetPodcastById(blank.ID).ID != "" {
+				t.Error("the blank-titled podcast was not deleted")
+			}
+		})
 	}
-	if !gone(neighbour.DownloadPath) {
-		t.Error("the other podcast's file survived")
+}
+
+func TestDeletePodcast_SharedFolderKeepsTheOtherPodcastsFiles(t *testing.T) {
+	data, _ := newLibrary(t)
+	first, second := addPodcast(t, "News", "1"), addPodcast(t, "News", "2")
+	mine := addDownloaded(t, first, filepath.Join(data, "News", "first.mp3"))
+	theirs := addDownloaded(t, second, filepath.Join(data, "News", "second.mp3"))
+	if err := service.DeletePodcast(first.ID, true); err != nil {
+		t.Fatal(err)
+	}
+
+	if !gone(mine.DownloadPath) || read(theirs.DownloadPath) != "original" {
+		t.Error("want only the deleted podcast's file removed")
 	}
 }
 

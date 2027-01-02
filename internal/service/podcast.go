@@ -711,7 +711,7 @@ func DeletePodcast(id string, deleteFiles bool) error {
 	}
 
 	if deleteFiles {
-		err = deletePodcastFolder(podcast.Title)
+		err = deletePodcastFolder(podcast)
 	  if err != nil {
 		  return err
 		}

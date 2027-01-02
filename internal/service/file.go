@@ -362,8 +362,29 @@ func createConfigFolderIfNotExists(folder string) string {
 	return createFolder(folder, dataPath)
 }
 
-func deletePodcastFolder(folder string) error {
-	return os.RemoveAll(createDataFolderIfNotExists(folder))
+func deletePodcastFolder(podcast db.Podcast) error {
+	root := os.Getenv("DATA")
+	name := cleanFileName(podcast.Title)
+	dir := filepath.Join(root, name)
+	if rel, err := filepath.Rel(root, dir); err != nil || rel == "." || !filepath.IsLocal(rel) {
+		Logger.Warn("Not removing podcast folder: the folder cannot be found", "title", podcast.Title)
+		return nil
+	}
+
+	var podcasts []db.Podcast
+	if err := db.GetAllPodcasts(&podcasts, ""); err != nil {
+		return err
+	}
+
+	for _, other := range podcasts {
+		// Use EqualFold because some file systems are case insensitive.
+		if other.ID != podcast.ID && strings.EqualFold(cleanFileName(other.Title), name) {
+			Logger.Warn("Not removing podcast folder: another podcast uses it", "folder", dir)
+			return nil
+		}
+	}
+
+	return os.RemoveAll(dir)
 }
 
 func getFileName(link string, title string, defaultExtension string) (string, error) {
