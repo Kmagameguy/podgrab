@@ -720,8 +720,8 @@ func DeletePodcast(id string, deleteFiles bool) error {
 
 	if deleteFiles {
 		err = deletePodcastFolder(podcast)
-	  if err != nil {
-		  return err
+		if err != nil {
+			return err
 		}
 	}
 
@@ -754,7 +754,7 @@ func makeQuery(url string) ([]byte, error) {
 		req.Header.Set("User-Agent", setting.UserAgent)
 	}
 
-	req.Header.Set("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",)
+	req.Header.Set("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml, */*")
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

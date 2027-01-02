@@ -278,7 +278,7 @@ func writeTarball(dest, src, name string) (err error) {
 	}
 
 	gzipWriter := gzip.NewWriter(file)
-	tarWriter  := tar.NewWriter(gzipWriter)
+	tarWriter := tar.NewWriter(gzipWriter)
 	defer func() {
 		err = errors.Join(err, tarWriter.Close(), gzipWriter.Close(), file.Close())
 	}()
@@ -338,7 +338,7 @@ func getRequest(url string) (*http.Request, error) {
 		req.Header.Set("User-Agent", setting.UserAgent)
 	}
 
-	req.Header.Set("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",)
+	req.Header.Set("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml, */*")
 
 	return req, nil
 }

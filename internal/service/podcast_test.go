@@ -695,7 +695,7 @@ func TestDeletePodcast(t *testing.T) {
 // Current behavior, not desired: "keep files" still removes the podcast's folder.
 func TestDeletePodcast_KeepFilesLeavesEverythingOnDisk(t *testing.T) {
 	data, _ := newLibrary(t)
-  a, _, ea, _ := two(t, data)
+	a, _, ea, _ := two(t, data)
 	notes := filepath.Join(data, "Alpha", "transcript.txt") // simulate random file in folder
 	write(t, notes, "original")
 	if err := service.DeletePodcast(a.ID, false); err != nil {
